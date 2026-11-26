@@ -29,6 +29,9 @@
 #include "encoder.h"
 #include "yawmotor.h"
 #include "limit_switch.h"
+#include "yaw_homing.h"
+#include "BallBeam.h"
+#include "launch.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -81,14 +84,90 @@ static void MX_SPI2_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-yawmotor yaw(htim4, YAW_FWD_CHANNEL, YAW_REV_CHANNEL);
+yawmotor yaw(&htim4, YAW_FWD_CHANNEL, YAW_REV_CHANNEL);
 BLDCMotor Motor1(htim3, BLDC_CHANNEL_1, 1000, 2000);
 BLDCMotor Motor2(htim3, BLDC_CHANNEL_2, 1000,2000);
 BLDCMotor Motor3(htim3, BLDC_CHANNEL_3, 1000, 2000);
 Servo servo(htim1, SERVO_CHANNEL);
-Encoder encoder(htim2, 1000); // for now
+Encoder encoder(&htim2, 1000); // for now
+LimitSwitch limit(LIM_A_GPIO_PORT, LIM_A_Pin,LIM_ACTIVE_LOW);
+YawHoming homing(yaw, encoder, limit);
+BallBeam beam(BEAM_FEED_GPIO_PORT, BEAM_FEED_PIN, BEAM_ACTIVE_LOW);
+Launch launch(Motor1, Motor2, Motor3, servo, beam);
+
+uint16_t t = 0;
+
+uint32_t yawCmdTimeMs = 0;
+bool     monitorOn = false;
+uint32_t lastMonitorMs = 0;
+bool     armedReported = false;
+
+void calibration(){
+	Motor1.arm();
+	Motor2.arm();
+	Motor3.arm();
+	HAL_Delay(500);
+	Motor1.setThrottle(100);
+	Motor2.setThrottle(100);
+	Motor3.setThrottle(100);
+	Serial.println("1. Throttle set to MAX (2000 us).");
+	Serial.println("2. Connect ESC power now, wait for calibration beeps.");
+	Serial.println("3. Send 'm' in Serial Monitor to drop to MIN (1000 us).")
+
+}
+
+static void report_homing(){
+	static YawHoming::State last = YawHoming::State::Idle;
+	if (homing.state() == last) return;
+	last = homing.state();
+	char buf[96];
+	int ang10 = (int)(encoder.getAngle() * 10.0f);
+	switch (last){
+	case YawHoming::State::Backoff:
+	case YawHoming::State::MoveToZero: {
+		uint8_t n = homing.hits();
+		int hit10 = (int)(homing.hitDeg(n-1) * 10.0f);
+		snprintf(buf, sizeof buf, "limit hit #%u at raw %d.%d deg, count=%ld -> %s\r\n",
+						n, hit10 / 10, abs(hit10 % 10), (long)encoder.getCount(), homing.stateName());
+			break;
+	}
+	default:
+		snprintf(buf, sizeof buf, "homing: %s  angle=%d.%d deg\r\n",
+						homing.stateName(), ang10 / 10, abs(ang10 % 10));
+				break;
+
+	}
+	uart_print(buf);
+}
 
 
+void launch(){
+	static Launch::State last = Launch::State::Idle;
+	if(launch.state() == last) return;
+
+}
+
+void encoder_calibrate(){
+	limit.init();
+	encoder.enable();
+	HAL_Delay(200);
+	uint32_t temp = encoder.getAngle();
+	yaw.Motor_Enable();
+	yaw.Motor_SetDutyCycle(30);
+	if (temp == 45){
+		yaw.SetDutyCycle(0);
+		HAL_Delay()
+	}
+}
+
+void loop(){
+	Motor1.start();
+	Motor2.start();
+	Motor3.start();
+	yaw.init();
+	servo.start();
+
+}
 
 /* USER CODE END 0 */
 
@@ -100,6 +179,7 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
+
 
   /* USER CODE END 1 */
 
@@ -130,7 +210,8 @@ int main(void)
   MX_USB_OTG_FS_PCD_Init();
   MX_SPI2_Init();
   /* USER CODE BEGIN 2 */
-
+  limit.init();
+  homing.start();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -138,7 +219,7 @@ int main(void)
   while (1)
   {
     /* USER CODE END WHILE */
-
+	 loop();
     /* USER CODE BEGIN 3 */
   }
   /* USER CODE END 3 */
@@ -643,11 +724,17 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart){
 	        HAL_UART_Transmit(&huart1, &uart_rx_byte, 1, HAL_MAX_DELAY);  /*this
 	        line echos the received byte straight back to PuTTY by sending it
 	        straight back out over TX, which helps confirm that the MCU is actually
-	        seeing what we type. Note that it is blocking which makes the ISR take
+	        seeing what we type. Note that it is blocking which makes the ISR  take
 	        longer, so we may consider commenting it out in the future.*/
 	        RingBuffer_Push(&uart_rx_ring, uart_rx_byte);
 	        HAL_UART_Receive_IT(&huart1, &uart_rx_byte, 1);
 	    }
+}
+
+void HAL_GPIO_EXTI_CALLBACK(uint16_t GPIO_Pin){
+	 if (GPIO_Pin == LIM_A_PIN){
+		 homing.onLimitIrq();
+	 }
 }
 /* USER CODE END 4 */
 

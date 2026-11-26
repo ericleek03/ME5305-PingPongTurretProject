@@ -38,7 +38,21 @@ extern "C" {
 /* USER CODE BEGIN ET */
 
 /* application states ---*/
+#define YAW_FWD_CHANNEL   TIM_CHANNEL_3   // YAW_IN1 = PB8 (TIM4 CH3)
+#define YAW_REV_CHANNEL   TIM_CHANNEL_4   // YAW_IN2 = PB9 (TIM4 CH4)
+#define BLDC_CHANNEL_1    TIM_CHANNEL_1   // FW_PWM1 = PB4 (TIM3 CH1)
+#define BLDC_CHANNEL_2    TIM_CHANNEL_2   // FW_PWM2 = PB5 (TIM3 CH2)
+#define BLDC_CHANNEL_3    TIM_CHANNEL_3   // FW_PWM3 = PB0 (TIM3 CH3)
+#define SERVO_CHANNEL     TIM_CHANNEL_1   // SERVO   = PA8 (TIM1 CH1)
+#define LIM_ACTIVE_LOW    true            // limit switch to GND
+#define BEAM_ACTIVE_LOW   true
 
+#define CALIBRATE_ESC     0               // 1 = run ESC throttle calibration at startup
+#define HOME_ANGLE_DEG    45.0f           // yaw angle at LIM_A
+#define HOME_DUTY         20              // homing speed (%), + = toward LIM_A
+#define HOME_TIMEOUT_MS   10000
+#define FLYWHEEL_PCT      30              // 'f' key throttle
+#define YAW_PCT           30              // 'l' / 'r' key yaw speed
 /* USER CODE END ET */
 
 /* Exported constants --------------------------------------------------------*/
