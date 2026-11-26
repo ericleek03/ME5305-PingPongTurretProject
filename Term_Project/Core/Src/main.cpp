@@ -160,12 +160,53 @@ void encoder_calibrate(){
 	}
 }
 
+
+
+static void handle_key(uint8_t c){
+
+	char buf[64];
+	switch(c){
+	case 'a':
+		launch.arm();
+		break;
+	case 'f':
+		launch.SpinUp();
+		break;
+	}
+	case ' ':
+	case 's':
+		launch.fire();
+		break
+	case 'x':
+		launch.stopWheels();
+		break;
+	case '+':
+	case '-':
+		launch.setThrottle(launch.throttle() + (c=='+' ? 5 : -5));
+		break;
+	case 'h':
+		homing.start();
+		break;
+	case '?':
+		print_help();
+		break;
+	default:
+		if (c >=='1' && c <= '9'){
+			launch.setThrottle((c-'0') * 10);
+		}
+		break;
+		}
+}
+
+
+
+
 void loop(){
-	Motor1.start();
-	Motor2.start();
-	Motor3.start();
-	yaw.init();
-	servo.start();
+	uint8_t c;
+	homing.update();
+	launch.update();
+	report_homing();
+	report_launcher();
 
 }
 
