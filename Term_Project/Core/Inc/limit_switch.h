@@ -9,7 +9,7 @@ public:
 	LimitSwitch(GPIO_TypeDef *port, uint16_t pin, bool active_low = true);
 	void init();
 	void clean();
-	void read()
+	void read();
 
 	bool get() const {return state_;}
 	bool latched() const {return latched_;}

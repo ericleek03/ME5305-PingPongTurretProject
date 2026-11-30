@@ -67,7 +67,7 @@ void YawHoming::enter(State s){
 		irq_flag_ = false;
 		yaw_.Motor_SetDutyCycle(TOWARD*SEEK_FAST_DUTY);
 		break;
-	case State::Backup:
+	case State::Backoff:
 		yaw_.Motor_SetDutyCycle(-TOWARD*BACKOFF_DUTY);
 		break;
 	case State::SeekSlow:

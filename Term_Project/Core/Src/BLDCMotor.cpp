@@ -7,7 +7,7 @@
 
 #include "BLDCMotor.h"
 
-BLDCMotor::BLDCMotor(TIM_HandleTypeDef* htim, uint32_t channel_, uint16_t minPulse_, uint16_t maxPulse_);
+BLDCMotor::BLDCMotor(TIM_HandleTypeDef* htim, uint32_t channel, uint16_t minPulse, uint16_t maxPulse): _htim(htim), _channel(channel), _minPulse(minPulse), _maxPulse(maxPulse) {}
 
 void BLDCMotor::start(){
 	HAL_TIM_PWM_Start(_htim, channel);

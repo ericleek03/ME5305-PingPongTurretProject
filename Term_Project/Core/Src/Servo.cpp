@@ -16,15 +16,15 @@ void Servo::start(){
 
 void Servo::write(uint16_t angle){
 	if (angle < minAngle){
-		angle = minAngle;
+		angle = minAngle_;
 	}
-	else if (angle > maxAngle){
-		angle = maxAngle;
+	else if (angle > maxAngle_){
+		angle = maxAngle_;
 	}
 	currentAngle = angle;
 
-	pulseUs_ = 1000 + (angle * 1000 / 180.0f );
-	__HAL_TIM_SET_COMPARE(htim, channel, pulseUs);
+	pulseUs_ = 1000 + (angle * 1000 / 180.0);
+	__HAL_TIM_SET_COMPARE(htim_, channel_, pulseUs_);
 }
 
 uint16_t Servo::getAngle() const{

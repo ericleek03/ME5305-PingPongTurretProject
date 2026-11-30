@@ -21,8 +21,10 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+/* USER CODE BEGIN Includes */
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 
 #include "BLDCMotor.h"
 #include "Servo.h"
@@ -32,6 +34,7 @@
 #include "yaw_homing.h"
 #include "BallBeam.h"
 #include "launch.h"
+/* USER CODE END Includes */
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -144,6 +147,15 @@ static void report_homing(){
 void launch(){
 	static Launch::State last = Launch::State::Idle;
 	if(launch.state() == last) return;
+	switch(last){
+	case Launch::State::Arming:
+		Motor1.setThrottle(20);
+		Motor2.setThrottle(20);
+		Motor3.setThrottle(20);
+		break;
+	}
+	default:
+		last = Launch::State::Idle;
 
 }
 
@@ -156,9 +168,10 @@ void encoder_calibrate(){
 	yaw.Motor_SetDutyCycle(30);
 	if (temp == 45){
 		yaw.SetDutyCycle(0);
-		HAL_Delay()
+		HAL_Delay();
 	}
 }
+
 
 
 
@@ -767,7 +780,6 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart){
 	        straight back out over TX, which helps confirm that the MCU is actually
 	        seeing what we type. Note that it is blocking which makes the ISR  take
 	        longer, so we may consider commenting it out in the future.*/
-	        RingBuffer_Push(&uart_rx_ring, uart_rx_byte);
 	        HAL_UART_Receive_IT(&huart1, &uart_rx_byte, 1);
 	    }
 }
@@ -775,6 +787,9 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart){
 void HAL_GPIO_EXTI_CALLBACK(uint16_t GPIO_Pin){
 	 if (GPIO_Pin == LIM_A_PIN){
 		 homing.onLimitIrq();
+	 }
+	 if (GPIO_Pin == BEAM_FEED_Pin){
+		 beam.onIrg();
 	 }
 }
 /* USER CODE END 4 */

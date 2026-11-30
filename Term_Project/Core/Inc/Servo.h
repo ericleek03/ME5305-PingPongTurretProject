@@ -12,7 +12,7 @@
 
 class Servo{
 public:
-	Servo(TIM_HandleTypeDef* htim, uint32_t channel, uint16_t minAngle, uint16_t maxAngle);
+	Servo(TIM_HandleTypeDef* htim, uint32_t channel, uint16_t minAngle=0, uint16_t maxAngle=180);
 	void start();
 	void write(uint16_t angle);
 
@@ -25,8 +25,8 @@ private:
 	uint32_t channel_;
 	uint16_t minAngle_;
 	uint16_t maxAngle_;
-	uint32_t pulseUs_;
-	uint16_t currentAngle_;
+	uint32_t pulseUs_ = 1000;
+	uint16_t currentAngle_ = 0;
 
 };
 
