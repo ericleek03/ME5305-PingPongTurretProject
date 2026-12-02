@@ -53,6 +53,12 @@ extern "C" {
 #define HOME_TIMEOUT_MS   10000
 #define FLYWHEEL_PCT      30              // 'f' key throttle
 #define YAW_PCT           30              // 'l' / 'r' key yaw speed
+
+#define ENCODER_TEST      0               // 1 = run encoder/yaw test at boot instead of the turret
+#define ENC_CPR           1000            // encoder counts per output rev, measure with ENCODER_TEST
+#define YAW_MIN_DEG       -40.0f          // soft limits for aiming (LIM_A is at +45)
+#define YAW_MAX_DEG       40.0f
+#define AIM_STEP_DEG      5.0f            // 'l' / 'r' step
 /* USER CODE END ET */
 
 /* Exported constants --------------------------------------------------------*/
@@ -83,16 +89,20 @@ void Error_Handler(void);
 /* Private defines -----------------------------------------------------------*/
 #define BTN_START_GPIO_EXTI0_Pin GPIO_PIN_0
 #define BTN_START_GPIO_EXTI0_GPIO_Port GPIOA
+#define BTN_START_GPIO_EXTI0_EXTI_IRQn EXTI0_IRQn
 #define E_STOP_SENSE_Pin GPIO_PIN_1
 #define E_STOP_SENSE_GPIO_Port GPIOA
+#define E_STOP_SENSE_EXTI_IRQn EXTI1_IRQn
 #define LIM_A_Pin GPIO_PIN_2
 #define LIM_A_GPIO_Port GPIOA
+#define LIM_A_EXTI_IRQn EXTI2_IRQn
 #define LIM_B_Pin GPIO_PIN_3
 #define LIM_B_GPIO_Port GPIOA
 #define VIN_SENSE_Pin GPIO_PIN_4
 #define VIN_SENSE_GPIO_Port GPIOA
 #define BEAM_FEED_Pin GPIO_PIN_5
 #define BEAM_FEED_GPIO_Port GPIOA
+#define BEAM_FEED_EXTI_IRQn EXTI9_5_IRQn
 #define ENC_CS3_Pin GPIO_PIN_7
 #define ENC_CS3_GPIO_Port GPIOA
 #define FW_PWM3_Pin GPIO_PIN_0

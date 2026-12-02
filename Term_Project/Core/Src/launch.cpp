@@ -13,10 +13,10 @@ constexpr uint8_t  RAMP_STEP  = 2;    // % per step
 constexpr uint32_t RAMP_MS    = 20;   // ms between ramp steps
 constexpr uint32_t SETTLE_MS  = 1500; // wheels reach speed after ramp (no RPM sensor)
 constexpr uint8_t  MIN_SHOT   = 15;   // % below this the ball won't make it out
-constexpr uint16_t REST_ANGLE = 0;    // servo clear of the tube
-constexpr uint16_t PUSH_ANGLE = 180;  // check the arm can travel this far
-constexpr uint32_t FEED_MS    = 500;  // ball must leave the beam within this or it's a jam
-constexpr uint32_t RETURN_MS  = 600;  // servo back + wheels recover speed
+constexpr uint16_t REST_ANGLE = 0;    // crank down, next ball can drop in
+constexpr uint16_t PUSH_ANGLE = 180;  // crank up, ball pushed into the wheels
+constexpr uint32_t FEED_MS    = 800;  // servo travel time; no beam break by then = jam / empty tube
+constexpr uint32_t RETURN_MS  = 600;  // crank back down + wheels recover speed
 }
 
 Launch::Launch(BLDCMotor &m1, BLDCMotor &m2, BLDCMotor &m3, Servo &servo, BallBeam &beam)
@@ -56,14 +56,14 @@ void Launch::enter(State s){
 		t_step_ = t_enter_;
 		break;
 	case State::READY:
-	case State::LOADED:
 		break;
 	case State::FEED:
+		beam_.clear();             // forget any old break, only count this push
 		servo_.write(PUSH_ANGLE);
 		break;
 	case State::RETURN:
 	case State::JAM:
-		servo_.write(REST_ANGLE); // pull the arm back either way
+		servo_.write(REST_ANGLE);  // crank back down either way
 		break;
 	}
 }
@@ -81,7 +81,7 @@ bool Launch::spinUp(){
 }
 
 bool Launch::fire(){
-	if (state_ != State::LOADED) return false; // at speed AND ball in the tube
+	if (state_ != State::READY) return false; // only shoot with wheels at speed
 	enter(State::FEED);
 	return true;
 }
@@ -102,7 +102,7 @@ void Launch::setThrottle(int pct){
 	if (pct < MIN_SHOT) pct = MIN_SHOT;
 	if (pct > 100) pct = 100;
 	target_ = (uint8_t)pct;
-	if (state_ == State::READY || state_ == State::LOADED) enter(State::SPIN_UP);
+	if (state_ == State::READY) enter(State::SPIN_UP);
 }
 
 void Launch::update(){
@@ -112,6 +112,7 @@ void Launch::update(){
 	switch(state_){
 	case State::IDLE:
 	case State::ARMED:
+	case State::READY:
 	case State::JAM:
 		break;
 
@@ -139,20 +140,13 @@ void Launch::update(){
 		}
 		break;
 
-	case State::READY:
-		if (beam_.blocked()) enter(State::LOADED); // ball dropped into the tube
-		break;
-
-	case State::LOADED:
-		if (!beam_.blocked()) enter(State::READY); // ball gone (removed / rolled)
-		break;
-
 	case State::FEED:
-		if (!beam_.blocked()) {         // ball left the tube into the wheels
+		// interrupt catches a quick pass, blocked() catches a slow one
+		if (beam_.takeBreak() || beam_.blocked()) {
 			shots_++;
 			enter(State::RETURN);
-		} else if (dt >= FEED_MS) {      // servo pushed but ball never left
-			enter(State::JAM);
+		} else if (dt >= FEED_MS) {
+			enter(State::JAM); // crank went up but no ball crossed the beam
 		}
 		break;
 
@@ -172,7 +166,6 @@ const char* Launch::stateName() const{
 	case State::ARMED:   return "ARMED";
 	case State::SPIN_UP: return "SPIN_UP";
 	case State::READY:   return "READY";
-	case State::LOADED:  return "LOADED";
 	case State::FEED:    return "FEED";
 	case State::RETURN:  return "RETURN";
 	case State::JAM:     return "JAM";

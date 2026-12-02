@@ -12,8 +12,7 @@
 
 class Servo{
 public:
-	Servo(TIM_HandleTypeDef* htim, uint32_t channel, uint16_t minAngle=0, uint16_t maxAngle=180);
-	void start();
+	Servo(TIM_HandleTypeDef* htim, uint32_t channel, uint16_t minAngle = 0, uint16_t maxAngle = 180);
 	void write(uint16_t angle);
 
 	//  we want the system to get a get an angle and produce a pulse width at 0 and 2000 us at 180 at 50 hz

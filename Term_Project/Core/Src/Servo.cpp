@@ -6,7 +6,7 @@
  */
 #include "Servo.h"
 
-Servo::Servo(TIM_HandleTypeDef* htim, uint16_t channel, uint16_t minAngle, uint16_t maxAngle) : htim_ (htim), channel_(channel), minAngle_(minAngle), maxAngle_(maxAngle) {}
+Servo::Servo(TIM_HandleTypeDef* htim, uint32_t channel, uint16_t minAngle, uint16_t maxAngle) : htim_ (htim), channel_(channel), minAngle_(minAngle), maxAngle_(maxAngle) {}
 
 
 void Servo::start(){
@@ -15,19 +15,18 @@ void Servo::start(){
 
 
 void Servo::write(uint16_t angle){
-	if (angle < minAngle){
+	if (angle < minAngle_){
 		angle = minAngle_;
 	}
 	else if (angle > maxAngle_){
 		angle = maxAngle_;
 	}
-	currentAngle = angle;
+	currentAngle_ = angle;
 
-	pulseUs_ = 1000 + (angle * 1000 / 180.0);
+	pulseUs_ = 1000 + ((uint32_t)angle * 1000) / 180; // TIM1 ticks are 1 us
 	__HAL_TIM_SET_COMPARE(htim_, channel_, pulseUs_);
 }
 
 uint16_t Servo::getAngle() const{
 	return currentAngle_;
 }
-

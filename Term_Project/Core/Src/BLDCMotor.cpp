@@ -7,25 +7,26 @@
 
 #include "BLDCMotor.h"
 
-BLDCMotor::BLDCMotor(TIM_HandleTypeDef* htim, uint32_t channel, uint16_t minPulse, uint16_t maxPulse): _htim(htim), _channel(channel), _minPulse(minPulse), _maxPulse(maxPulse) {}
+BLDCMotor::BLDCMotor(TIM_HandleTypeDef* htim, uint32_t channel, uint16_t minPulse, uint16_t maxPulse)
+	: _htim(htim), _channel(channel), _minPulse(minPulse), _maxPulse(maxPulse) {}
 
 void BLDCMotor::start(){
-	HAL_TIM_PWM_Start(_htim, channel);
+	HAL_TIM_PWM_Start(_htim, _channel);
 	stop();
 }
 
 
 void BLDCMotor::arm(){
 	setPulseWidth(_minPulse);
-	HAL_Delay(2000); // 2 second delay to arm the ESC
+	HAL_Delay(2000); // 2 second delay to arm the ESC (blocking, Launch arms without this)
 }
 
 
 void BLDCMotor::setPulseWidth(uint16_t pulseUs){
-	if (pulseUs < _minPulse) {pulseUs = minPulse;}
-	else if (pulseUs > maxPulse) {pulseUs = maxPulse;}
+	if (pulseUs < _minPulse) {pulseUs = _minPulse;}
+	else if (pulseUs > _maxPulse) {pulseUs = _maxPulse;}
 
-	__HAL_TIM_SET_COMPARE(_htim, _channel, pulseUs);
+	__HAL_TIM_SET_COMPARE(_htim, _channel, pulseUs); // TIM3 ticks are 1 us
 }
 
 

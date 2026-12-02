@@ -6,7 +6,7 @@
 
 class LimitSwitch{
 public:
-	LimitSwitch(GPIO_TypeDef *port, uint16_t pin, bool active_low = true);
+	LimitSwitch(GPIO_TypeDef *port, uint16_t pin, bool active_low = true)
 	void init();
 	void clean();
 	void read();
