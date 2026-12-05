@@ -1,4 +1,4 @@
-/* USER CODE BEGIN Header */
+ /* USER CODE BEGIN Header */
 /**
   ******************************************************************************
   * @file           : main.c
@@ -223,13 +223,53 @@ void encoder_testing(){
 		//stop when limit switch gets pressed
 		limit.read();
 		bool a= limit.get();
+		if(a && !a_prev) {
+			dir = 0;
+			uart_print(">>> LIM_A pressed, stopped\r\n");
 
+		}
+		a_prev = a;
+		yaw.Motor_SetDutyCycle(dir * mag);
+
+		if(HAL_GetTick() - last >= 100){
+			last = HAL_GetTick();
+			int ang10 = (int)(encoder.getAngle() * 10.0f);
+			snprintf(buf, sizeof buf, "count=%7ld  angle=%s%d.%d  duty=%4d  LIM_A=%d beam=%d\r\n",
+								(long)encoder.getCount(), (ang10 < 0) ? "-" : "", abs(ang10) / 10, abs(ang10) % 10,
+								dir * mag, a, beam.blocked());
+						uart_print(buf);
+
+		}
 	}
 
 }
 
 
+static void report_launcher(){
+	static Launch::State last = Launch::State::IDLE;
+	if (launch.state() == last) return;
+	last = launch.state();
 
+	char buf[64];
+	snprintf(buf, sizeof buf, "launch: %s throttle=%u%%  shots=%lu\r\n",
+			launch.stateName(), launch.throttleNow(), (unsigned long)launch.shots());
+	uart_print(buf);
+}
+
+static void print_throttle(){
+	char buf[32];
+	snprintf(buf, sizeof buf, "target throttle %u%%\r\n", launch.throttle());
+	uart_print(buf);
+}
+
+static void aim_by(float deg){
+	if(!aim.enabled()) {uart_print("home first (h)\r\n"); return; }
+	aim.nudge(deg);
+	char buf[32];
+	int t10 = (int)(aim.target() * 10.0f);
+	snprintf(buf, sizeof buf, "aim %s%d.%d deg\r\n", (t10 < 0) ? "-" : "", abs(t10) / 10, abs(t10) % 10);
+	uart_print(buf);
+}
 
 static void handle_key(uint8_t c){
 	switch (c){
@@ -242,7 +282,7 @@ static void handle_key(uint8_t c){
 	case ' ':
 	case 's':
 		if (!homing.done()) uart_print("home first (h)\r\n");
-		else if (!launch.fire()) uart_print("not ready to shoot (need LOADED)\r\n");
+		else if (!launch.fire()) uart_print("not ready to shoot (wait for READY)\r\n");
 		break;
 	case 'x':
 		launch.stopWheels();
@@ -275,7 +315,6 @@ static void handle_key(uint8_t c){
 		break;
 	}
 }
-
 static void handle_estop(){
 	estop_flag = false;
 	launch.stopWheels();
@@ -876,11 +915,8 @@ static void MX_GPIO_Init(void)
 
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart){
 	 if (huart->Instance == USART1) {
-	        HAL_UART_Transmit(&huart1, &uart_rx_byte, 1, HAL_MAX_DELAY);  /*this
-	        line echos the received byte straight back to PuTTY by sending it
-	        straight back out over TX, which helps confirm that the MCU is actually
-	        seeing what we type. Note that it is blocking which makes the ISR  take
-	        longer, so we may consider commenting it out in the future.*/
+	        HAL_UART_Transmit(&huart1, &uart_rx_byte, 1, HAL_MAX_DELAY);
+
 	        HAL_UART_Receive_IT(&huart1, &uart_rx_byte, 1);
 	    }
 }
