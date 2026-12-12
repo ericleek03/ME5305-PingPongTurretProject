@@ -27,7 +27,7 @@ constexpr uint32_t SETTLE_MS = 1500;
 constexpr uint32_t RETURN_MS = 600;
 constexpr uint32_t ARM_MS = 2000;
 constexpr uint8_t  RAMP_STEP = 2;
-constexpr uint32_t RAMP_MS = 20;
+constexpr uint32_t RAMP_MS = 30;
 constexpr uint8_t  MIN_SHOT = 15;
 constexpr uint32_t FEED_MS = 800;
 constexpr uint32_t RETURN_MIN_MS = 300;
@@ -48,6 +48,17 @@ void Launch::init(){
 void Launch::setWheels(uint8_t pct){
 	cmd_ = pct;
 	for (int i = 0; i < 3; i++) motor_[i]->setThrottle(pct);
+}
+
+void Launch::setSpin(uint8_t s1, uint8_t s2, uint8_t s3){
+
+	if (state_ == State::SPIN_UP || state_ == State::READY || state_ == State::RETURN){
+		motor_[0]->setThrottle(s1);
+		motor_[1]->setThrottle(s2);
+		motor_[2]->setThrottle(s3);
+		go(State::SPIN_UP);
+	}
+
 }
 
 void Launch::go(State s){

@@ -41,6 +41,7 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 #define AUTO_MODE 1
+#define SPIN_PCT 20
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -173,7 +174,7 @@ int main(void)
  limit.init();
  homing.start();
  print(auto_mode ? "\r\nAUTO: press the fire button to shoot\r\n"
-                   : "\r\nKEYS: a=arm f=spin up space=shoot x=stop l/r=aim h=home\r\n");
+                   : "\r\nKEYS: a=arm f=spin up space=shoot x=stop l/r=aim h=home n=no spin t=topspin b=backspin j=rightspin k=leftspin\r\n");
 
   /* USER CODE END 2 */
 
@@ -216,7 +217,11 @@ int main(void)
 	 		 case 'l': aim.nudge(-AIM_STEP_DEG); break;
 	 		 case 'r': aim.nudge(AIM_STEP_DEG); break;
 	 		 case 'h': aim.disable(); homing.start(); break;
-
+	 		 case 'n': launch.setSpin(0,0,0);  print("no spin\r\n"); break; //neutral
+	 		 case 't': launch.setSpin(SPIN_PCT, -SPIN_PCT/2, -SPIN_PCT/2); print("topspin\r\n"); break;
+	 		 case 'b': launch.setSpin(-SPIN_PCT, -SPIN_PCT/2, -SPIN_PCT/2); print("backspin\r\n"); break;
+	 		 case 'j': launch.setSpin(0, SPIN_PCT, -SPIN_PCT); print("side spin right\r\n");break;
+	 		 case 'k': launch.setSpin(0, -SPIN_PCT, SPIN_PCT); print("side spin left\r\n");break;
 	 		 }
 	 	  } else if (homing.done()){
 	 		  if (launch.state() == Launch::State::IDLE) launch.arm();

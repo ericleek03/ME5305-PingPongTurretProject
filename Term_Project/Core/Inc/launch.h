@@ -30,6 +30,7 @@ public:
 	bool clearJam();
 	void estopHalt(); // if pressed, goes back to ARMED
 	void setThrottle(int pct); // target flywheel speed
+	void setSpin(uint8_t s1, uint8_t s2, uint8_t s3);
 
 	State state() const { return state_; }
 	const char* stateName() const;
