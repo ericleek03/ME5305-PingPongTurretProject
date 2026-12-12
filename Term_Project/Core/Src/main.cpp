@@ -1,4 +1,4 @@
- /* USER CODE BEGIN Header */
+/* USER CODE BEGIN Header */
 /**
   ******************************************************************************
   * @file           : main.c
@@ -21,10 +21,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include <cstdio>
 #include <cstring>
-#include <cstdlib>
-
 #include "BLDCMotor.h"
 #include "Servo.h"
 #include "encoder.h"
@@ -43,7 +40,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
+#define AUTO_MODE 1
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -87,253 +84,47 @@ static void MX_SPI2_Init(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 yawmotor yaw(&htim4, YAW_FWD_CHANNEL, YAW_REV_CHANNEL);
-BLDCMotor Motor1(htim3, BLDC_CHANNEL_1, 1000, 2000);
-BLDCMotor Motor2(htim3, BLDC_CHANNEL_2, 1000,2000);
-BLDCMotor Motor3(htim3, BLDC_CHANNEL_3, 1000, 2000);
-Servo servo(htim1, SERVO_CHANNEL);
+BLDCMotor Motor1(&htim3, BLDC_CHANNEL_1, 1000, 2000);
+BLDCMotor Motor2(&htim3, BLDC_CHANNEL_2, 1000,2000);
+BLDCMotor Motor3(&htim3, BLDC_CHANNEL_3, 1000, 2000);
+Servo servo(&htim1, SERVO_CHANNEL, 0, 300);
 Encoder encoder(&htim2, ENC_CPR); // for now
-LimitSwitch limit(LIM_A_GPIO_PORT, LIM_A_Pin,LIM_ACTIVE_LOW);
+LimitSwitch limit(LIM_A_GPIO_Port, LIM_A_Pin,LIM_ACTIVE_LOW);
 YawHoming homing(yaw, encoder, limit);
 YawAim aim(yaw, encoder, YAW_MIN_DEG, YAW_MAX_DEG);
-BallBeam beam(BEAM_FEED_GPIO_PORT, BEAM_FEED_PIN, BEAM_ACTIVE_LOW);
-Launch launch(Motor1, Motor2, Motor3, servo, beam);
+BallBeam beam(BEAM_FEED_GPIO_Port, BEAM_FEED_Pin, BEAM_ACTIVE_LOW);
+FlywheelEncoder mag1(&hspi2, ENC_CS1_GPIO_Port, ENC_CS1_Pin);
+FlywheelEncoder mag2(&hspi2, GPIOB, GPIO_PIN_10);   // CS2 = PB10
+FlywheelEncoder mag3(&hspi2, ENC_CS3_GPIO_Port, ENC_CS3_Pin);
+Launch launch(Motor1, Motor2, Motor3, servo, beam, mag1, mag2, mag3);
 
 volatile bool estop_flag = false;
+volatile bool fire_flag = false;
+bool auto_mode = AUTO_MODE;
 
-static uint8_t read_key(){
-	uint8_t c;
-	if(HAL_UART_RECEIVE(&huart1, &c, 1, 0) == HAL_OK) return c;
-	return 0;
-}
-
-
-static void uart_print(const char *s){
+void print(const char *s){
 	HAL_UART_Transmit(&huart1, (uint8_t*)s, strlen(s), 100);
 }
 
-static void print_help(){
-	uart_print("\r\nkeys: a=arm ESCs  f=spin up  space/s=shoot  x=stop wheels  c=clear jam\r\n"
-		           "      +/- = throttle +-5%  1-9 = throttle 10-90%\r\n"
-		           "      l/r = aim -/+5 deg  L/R = aim -/+1 deg  z = aim center  h=re-home  ?=help\r\n");
-	}
-
-void calibration(){
-	Motor1.arm();
-	Motor2.arm();
-	Motor3.arm();
-	HAL_Delay(500);
-	Motor1.setThrottle(100);
-	Motor2.setThrottle(100);
-	Motor3.setThrottle(100);
-	uart_print("1. Throttle set to MAX (2000 us). \r\n");
-	uart_print("2. Connect ESC power now, wait for calibration hoops. \r\n");
-	uart_print("3. Send 'm' to drop to MIN (1000 us).\r\n");
-	uint8_t c = 0;
-	while (!(rx_pop(c) && c=='m')) {}
-	Motor1.setThrottle(0);
-	Motor2.setThrottle(0);
-	Motor3.setThrottle(0);
-	uart_print("MIN sent, wait for confirm beeps, then power cycle. \r\n");
-
+uint8_t read_key(){
+	uint8_t c;
+	if (HAL_UART_Receive(&huart1, &c, 1, 0) == HAL_OK) return c;
+	return 0;
 }
 
+bool estop_pressed(){
 
-
-static void report_homing(){
-	static YawHoming::State last = YawHoming::State::Idle;
-	if (homing.state() == last) return;
-	last = homing.state();
-	char buf[96];
-	int ang10 = (int)(encoder.getAngle() * 10.0f);
-	switch (last){
-	case YawHoming::State::Backoff:
-	case YawHoming::State::MoveToZero: {
-		uint8_t n = homing.hits();
-		int hit10 = (int)(homing.hitDeg(n-1) * 10.0f);
-		snprintf(buf, sizeof buf, "limit hit #%u at raw %d.%d deg, count=%ld -> %s\r\n",
-						n, hit10 / 10, abs(hit10 % 10), (long)encoder.getCount(), homing.stateName());
-			break;
-	}
-	default:
-		snprintf(buf, sizeof buf, "homing: %s  angle=%d.%d deg\r\n",
-						homing.stateName(), ang10 / 10, abs(ang10 % 10));
-				break;
-
-	}
-	uart_print(buf);
-	if (last == YawHoming::State::Done) aim.enable(0.0f);
+	bool high = HAL_GPIO_ReadPin(E_STOP_SENSE_GPIO_Port, E_STOP_SENSE_Pin) == GPIO_PIN_SET;
+	return ESTOP_ACTIVE_HIGH ? high : !high;
 }
 
-
-void launch(){
-	static Launch::State last = Launch::State::Idle;
-	if(launch.state() == last) return;
-	switch(last){
-	case Launch::State::Arming:
-		Motor1.arm();
-		Motor2.arm();
-		Motor3.arm();
-		HAL_Delay(1000);
-		break;
-	}
-
-
-}
-
-void encoder_calibrate(){
-	limit.init();
-	encoder.enable();
-	HAL_Delay(200);
-	uint32_t temp = encoder.getAngle();
-	yaw.Motor_Enable();
-	yaw.Motor_SetDutyCycle(30);
-	if (temp == 45){
-		yaw.SetDutyCycle(0);
-		HAL_Delay();
-	}
-}
-
-
-void encoder_testing(){
-	yaw.init();
-	yaw.Motor_Enable();
-	encoder.enable();
-	encoder.setAngle(0.0f);
-	limit.init();
-
-	int8_t dir = 0;
-	int8_t mag = YAW_PCT;
-	bool a_prev = false;
-	bool b_prev = false;
-	uint32_t last = 0;
-	char buf[96];
-	uart_print("\r\n=== ENCODER TEST ===\r\n"
-		           "turn by hand or l/r to drive, space=stop, z=zero, +/- speed\r\n");
-	while (1) {
-		switch(read_key()){
-		case 'l': dir = -1; break;
-		case 'r': dir = 1; break;
-		case ' ': dir = 0; break;
-		case 'z': encoder.setAngle(0.0f); uart_print("zeroed\r\n"); break;
-		case '+': if (mag <= 95) mag += 5; break;
-		case '-': if (mag >= 10) mag -= 5; break;
-		default: break;
-		}
-
-		//stop when limit switch gets pressed
-		limit.read();
-		bool a= limit.get();
-		if(a && !a_prev) {
-			dir = 0;
-			uart_print(">>> LIM_A pressed, stopped\r\n");
-
-		}
-		a_prev = a;
-		yaw.Motor_SetDutyCycle(dir * mag);
-
-		if(HAL_GetTick() - last >= 100){
-			last = HAL_GetTick();
-			int ang10 = (int)(encoder.getAngle() * 10.0f);
-			snprintf(buf, sizeof buf, "count=%7ld  angle=%s%d.%d  duty=%4d  LIM_A=%d beam=%d\r\n",
-								(long)encoder.getCount(), (ang10 < 0) ? "-" : "", abs(ang10) / 10, abs(ang10) % 10,
-								dir * mag, a, beam.blocked());
-						uart_print(buf);
-
-		}
-	}
-
-}
-
-
-static void report_launcher(){
-	static Launch::State last = Launch::State::IDLE;
-	if (launch.state() == last) return;
-	last = launch.state();
-
-	char buf[64];
-	snprintf(buf, sizeof buf, "launch: %s throttle=%u%%  shots=%lu\r\n",
-			launch.stateName(), launch.throttleNow(), (unsigned long)launch.shots());
-	uart_print(buf);
-}
-
-static void print_throttle(){
-	char buf[32];
-	snprintf(buf, sizeof buf, "target throttle %u%%\r\n", launch.throttle());
-	uart_print(buf);
-}
-
-static void aim_by(float deg){
-	if(!aim.enabled()) {uart_print("home first (h)\r\n"); return; }
-	aim.nudge(deg);
-	char buf[32];
-	int t10 = (int)(aim.target() * 10.0f);
-	snprintf(buf, sizeof buf, "aim %s%d.%d deg\r\n", (t10 < 0) ? "-" : "", abs(t10) / 10, abs(t10) % 10);
-	uart_print(buf);
-}
-
-static void handle_key(uint8_t c){
-	switch (c){
-	case 'a':
-		if (!launch.arm()) uart_print("already armed\r\n");
-		break;
-	case 'f':
-		if (!launch.spinUp()) uart_print("can't spin up (arm first with 'a')\r\n");
-		break;
-	case ' ':
-	case 's':
-		if (!homing.done()) uart_print("home first (h)\r\n");
-		else if (!launch.fire()) uart_print("not ready to shoot (wait for READY)\r\n");
-		break;
-	case 'x':
-		launch.stopWheels();
-		break;
-	case 'c':
-		if (!launch.clearJam()) uart_print("no jam to clear\r\n");
-		break;
-	case '+':
-	case '-':
-		launch.setThrottle(launch.throttle() + (c == '+' ? 5 : -5));
-		print_throttle();
-		break;
-	case 'l': aim_by(-AIM_STEP_DEG); break;
-	case 'r': aim_by(AIM_STEP_DEG);  break;
-	case 'L': aim_by(-1.0f);         break;
-	case 'R': aim_by(1.0f);          break;
-	case 'z': aim_by(-aim.target()); break; // back to center
-	case 'h':
-		aim.disable();   // homing takes over the yaw motor
-		homing.start();
-		break;
-	case '?':
-		print_help();
-		break;
-	default:
-		if (c >= '1' && c <= '9') {
-			launch.setThrottle((c - '0') * 10);
-			print_throttle();
-		}
-		break;
-	}
-}
-static void handle_estop(){
-	estop_flag = false;
-	launch.stopWheels();
-	aim.disable();
-	yaw.Motor_Disable();
-	uart_print("\r\n!!! E-STOP: wheels and yaw stopped. Press h to rehome, f to spin up \r\n ");
-}
-
-void loop(){
-	if (estop_flag == true) handle_estop();
-	uint8_t c = read_key();
-	if (c) handle_key(c);
-
-	homing.update();
-	aim.update();
-	launch.update();
-	report_homing();
-	report_launcher();
-
+// keep all motors off for now
+void safe_outputs(){
+	__HAL_TIM_SET_COMPARE(&htim3, BLDC_CHANNEL_1, 1000);
+		__HAL_TIM_SET_COMPARE(&htim3, BLDC_CHANNEL_2, 1000);
+		__HAL_TIM_SET_COMPARE(&htim3, BLDC_CHANNEL_3, 1000);
+		__HAL_TIM_SET_COMPARE(&htim4, YAW_FWD_CHANNEL, 0);
+		__HAL_TIM_SET_COMPARE(&htim4, YAW_REV_CHANNEL, 0);
 }
 /* USER CODE END 0 */
 
@@ -375,17 +166,15 @@ int main(void)
   MX_USB_OTG_FS_PCD_Init();
   MX_SPI2_Init();
   /* USER CODE BEGIN 2 */
-#if ENOCDER_TEST
-  encoder_test();
-#endif
-  launch.init();
-  launch.setThrottle(FLYWHEEL_PCT);
-#if CALIBRATE_ESC
-  calibration();
-#endif
-  limit.init();
-  homing.start();
-  print_help();
+
+// initialization
+ launch.init();
+ launch.setThrottle(FLYWHEEL_PCT);
+ limit.init();
+ homing.start();
+ print(auto_mode ? "\r\nAUTO: press the fire button to shoot\r\n"
+                   : "\r\nKEYS: a=arm f=spin up space=shoot x=stop l/r=aim h=home\r\n");
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -393,8 +182,65 @@ int main(void)
   while (1)
   {
     /* USER CODE END WHILE */
-	  loop();
+
+
+
     /* USER CODE BEGIN 3 */
+	  if (estop_pressed()) estop_flag = true;
+	 	  if (estop_flag){
+	 		  safe_outputs();
+	 		  if (read_key() == 'e' && !estop_pressed()){
+	 			  estop_flag = false;
+	 			  launch.stopWheels();
+	 			  aim.disable();
+	 			  homing.start();
+	 			  print("E-stop reset, homing\r\n");
+	 		  }
+	 		  continue;
+	 	  }
+
+	 	  uint8_t c = read_key();
+	 	  if (c=='m'){
+	 		  auto_mode = !auto_mode;
+	 		  print(auto_mode ? "AUTO mode \r\n" : "KEYBOARD mode \r\n");
+
+	 	  }
+
+	 	  if(!auto_mode) {
+	 		 switch(c){
+	 		 case 'a': launch.arm(); break;
+	 		 case 'f': launch.spinUp(); break;
+	 		 case ' ': if (homing.done()) launch.fire(); break;
+	 		 case 'x': launch.stopWheels(); break;
+	 		 case 'c': launch.clearJam(); break;
+	 		 case 'l': aim.nudge(-AIM_STEP_DEG); break;
+	 		 case 'r': aim.nudge(AIM_STEP_DEG); break;
+	 		 case 'h': aim.disable(); homing.start(); break;
+
+	 		 }
+	 	  } else if (homing.done()){
+	 		  if (launch.state() == Launch::State::IDLE) launch.arm();
+	 		  if (launch.state() == Launch::State::ARMED) launch.spinUp();
+	 		  if (fire_flag){
+	 			  fire_flag = false;
+	 			  if (launch.state() == Launch::State::READY) launch.fire();
+	 			  if (launch.state() == Launch::State::JAM) launch.clearJam();
+	 		  }
+	 	  }
+
+	 	  homing.update();
+	 	  if (homing.done() && !aim.enabled()) aim.enable(0.0f);
+	 	  aim.update();
+	 	  launch.update();
+
+	 	  static Launch::State last = Launch::State::IDLE;
+	 	  if (launch.state() != last){
+	 		  last = launch.state();
+	 		  print(launch.stateName());
+	 		  print("\r\n");
+	 	  }
+
+
   }
   /* USER CODE END 3 */
 }
@@ -869,7 +715,7 @@ static void MX_GPIO_Init(void)
 
   /*Configure GPIO pins : LIM_A_Pin BEAM_FEED_Pin */
   GPIO_InitStruct.Pin = LIM_A_Pin|BEAM_FEED_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING_FALLING;
   GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
@@ -912,25 +758,14 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
-
-void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart){
-	 if (huart->Instance == USART1) {
-	        HAL_UART_Transmit(&huart1, &uart_rx_byte, 1, HAL_MAX_DELAY);
-
-	        HAL_UART_Receive_IT(&huart1, &uart_rx_byte, 1);
-	    }
-}
-
-void HAL_GPIO_EXTI_CALLBACK(uint16_t GPIO_Pin){
-	 if (GPIO_Pin == LIM_A_PIN){
-		 homing.onLimitIrq();
-	 }
-	 if (GPIO_Pin == BEAM_FEED_Pin){
-		 beam.onIrg();
-	 }
-	 if(GPIO_PIN == E_STOP_SENSE_Pin){
-		 estop_flag = true;
-	 }
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin){
+	if (GPIO_Pin == E_STOP_SENSE_Pin && estop_pressed()){
+		estop_flag = true;
+		safe_outputs();
+	}
+	if (GPIO_Pin == BTN_START_GPIO_EXTI0_Pin) fire_flag = true;
+	if (GPIO_Pin == LIM_A_Pin) homing.onLimitIrq();
+	if (GPIO_Pin == BEAM_FEED_Pin) beam.onIrq();
 }
 /* USER CODE END 4 */
 
@@ -941,6 +776,7 @@ void HAL_GPIO_EXTI_CALLBACK(uint16_t GPIO_Pin){
 void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
+	safe_outputs();
   /* User can add his own implementation to report the HAL error return state */
   __disable_irq();
   while (1)

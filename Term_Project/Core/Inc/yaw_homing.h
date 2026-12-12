@@ -16,7 +16,7 @@
 class YawHoming{
 
 public:
-	enum class State { Idle, SeekFast, Backoff, Settle, SeekSlow, MoveToZero, Done, Fault };
+	enum class State { IDLE, FAST, BACK_OFF, PAUSE, SLOW, DONE, FAULT};
 
 	YawHoming(yawmotor &yaw, Encoder &enc, LimitSwitch &lim);
 	void start();       // kick off calibration
@@ -25,25 +25,23 @@ public:
 
 	State state() const { return state_; }
 	const char* stateName() const;
-	bool done() const { return state_ == State::Done; }
-	uint8_t hits() const { return hit_num_; }
-	float hitDeg(uint8_t i) const { return hit_deg_[i]; } // raw angle at each press
+	bool done() const { return state_ == State::DONE; }
+	float firstHit() const { return first_hit_; } //raw angle at hit 1
+	float secondHit() const {return second_hit_; } // raw angle at hit 2
 
 private:
-	void enter(State s);
-	bool takeHit(float &deg); // true once per real press
-
+	void go(State s); // changing state s
 	yawmotor &yaw_;
 	Encoder &enc_;
 	LimitSwitch &lim_;
 
-	volatile State state_ = State::Idle; // read in ISR
-	uint32_t t_enter_ = 0;
-	uint8_t hit_num_ = 0;
-	float hit_deg_[2] = {0.0f, 0.0f};
+	volatile State state_ = State::IDLE;
+	volatile bool hit_ = false; // set by interrupt
+	volatile float hit_angle_ = 0.0f; // encoder angle the moment the switch closed
+	uint32_t t_start_ = 0;
+	float first_hit_ = 0.0f;
+	float second_hit_ = 0.0f;
 
-	volatile bool irq_flag_ = false; // set by ISR, cleared by update()
-	volatile float irq_deg_ = 0.0f;  // encoder angle at the switch edge
 };
 
 #endif /* INC_YAW_HOMING_H_ */

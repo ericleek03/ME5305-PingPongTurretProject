@@ -15,15 +15,15 @@
 class YawAim{
 public:
 	YawAim(yawmotor &yaw, Encoder &enc, float min_eng, float max_deg);
-	void enable(float target_deg =0.0f);
+	void enable(float target_deg);
 	void disable();
 	void update();
-	void setTarget(flaot deg);
+	void setTarget(float deg);
 	void nudge(float deg) { setTarget(target_ + deg); }
 
 	bool enabled() const {return enabled_; }
 	float target() const {return target_; }
-	bool atTarget() const;
+
 
 private:
 	yawmotor &yaw_;

@@ -12,12 +12,13 @@
 #include "BLDCMotor.h"
 #include "Servo.h"
 #include "BallBeam.h"
-
+#include "MagEncoder.h"
+//
 class Launch{
 public:
-	enum class State { IDLE, ARMING, ARMED, SPIN_UP, READY, LOADED, FEED, RETURN, JAM };
+	enum class State {IDLE, ARMING, ARMED, SPIN_UP, READY, FEED, RETURN, JAM, WHEEL_FAULT };
 
-	Launch(BLDCMotor &m1, BLDCMotor &m2, BLDCMotor &m3, Servo &servo, BallBeam &beam);
+	Launch(BLDCMotor &m1, BLDCMotor &m2, BLDCMotor &m3, Servo &servo, BallBeam &beam, FlywheelEncoder &e1, FlywheelEncoder &e2, FlywheelEncoder &e3);
 	void init();    // start PWM, wheels at min pulse, servo at rest
 	void update();  // call every main loop pass, never blocks
 
@@ -27,31 +28,42 @@ public:
 	bool fire();
 	bool stopWheels();
 	bool clearJam();
+	void estopHalt(); // if pressed, goes back to ARMED
 	void setThrottle(int pct); // target flywheel speed
 
 	State state() const { return state_; }
 	const char* stateName() const;
-	bool loaded() const { return state_ == State::LOADED; }
-	uint8_t throttle() const { return target_; }    // target flywheel speed
-	uint8_t throttleNow() const { return cmd_; }    // what the ESCs are getting now
-	uint32_t shots() const { return shots_; }
+	uint8_t throttle() const {return target_;}
+	uint8_t throttleNow() const {return cmd_;}
+	uint32_t shots() const {return shots_; }
+	float rpm(int wheel) const {return enc_[wheel]->rpm(); }
+	int slowWheel() const {return slow_wheel_;}
+
 
 private:
-	void enter(State s);
-	void applyThrottle(uint8_t pct);
+	void go(State s);            // change state and set motors/servo for it
+		void setWheels(uint8_t pct);
+		bool wheelsSteady();         // every wheel has stopped speeding up
+		bool wheelsRecovered();      // every wheel is back near its READY speed after a shot
 
-	BLDCMotor &motor1_;
-	BLDCMotor &motor2_;
-	BLDCMotor &motor3_;
-	Servo &servo_;
-	BallBeam &beam_;
+		int slowestWheel() const;
 
-	State state_ = State::IDLE;
-	uint32_t t_enter_ = 0;
-	uint32_t t_step_ = 0;  // last ramp step
-	uint8_t target_ = 60;  // % throttle we want
-	uint8_t cmd_ = 0;      // % throttle actually sent
-	uint32_t shots_ = 0;
+		BLDCMotor *motor_[3];
+		FlywheelEncoder *enc_[3];
+		Servo &servo_;
+		BallBeam &beam_;
+
+		State state_ = State::IDLE;
+		uint32_t t_start_ = 0;       // when this state started
+		uint32_t t_check_ = 0;       // last ramp step / steady check
+		uint8_t target_ = 60;        // throttle we want (%)
+		uint8_t cmd_ = 0;            // throttle the ESCs get right now (%)
+		uint32_t shots_ = 0;
+		float ready_rpm_[3] = {0, 0, 0}; // each wheel's speed when it became READY
+		float prev_rpm_[3] = {0, 0, 0};  // for the steady check
+		uint8_t steady_count_ = 0;
+		int slow_wheel_ = -1;
+		bool beam_was_blocked_ = false;  // something already in the beam when FEED started
 };
 
 #endif /* INC_LAUNCH_H_ */

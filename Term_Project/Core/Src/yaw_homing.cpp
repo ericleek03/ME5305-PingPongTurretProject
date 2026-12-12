@@ -7,23 +7,24 @@
 
 #include "yaw_homing.h"
 #include <cmath>
+#include "main.h"
 
+// FAST: drive toward LIM_A
+// BACK_OFF back aaway a little
+// PAUSE wait so the turret stops shaking
+// SLOW come back slowly; the 2nd hit is the accurate one
+// DONE: encoder now says home angle deg at the switch.
+// FAULT: timed out, or the two hits didn't agree
+//
 namespace {
-constexpr int8_t TOWARD = 1;
-constexpr int8_t ENC_SIGN = 1;
-constexpr int8_t SEEK_FAST_DUTY = 30;
-constexpr int8_t SEEK_SLOW_DUTY = 12;
-constexpr int8_t BACKOFF_DUTY = 15;
-constexpr float BACKOFF_DEG = 10.0f;
-constexpr uint32_t SETTLE_MS = 200;
-constexpr float REPEAT_TOL_DEG = 2.0f;
-constexpr float HOME_DEG = 45.0f;
-constexpr float ZERO_TOL_DEG = 1.0f;
-constexpr float KP  = 1.5f;
-constexpr int8_t MIN_DUTY = 8;
-constexpr int8_t MAX_DUTY = 30;
-constexpr uint32_t SEEK_TIMEOUT_MS = 8000;
-constexpr uint32_t MOVE_TIMEOUT_MS = 4000;
+constexpr int8_t TOWARD = 1; // +1 if positve duty moves toward LIM_a
+constexpr int8_t BACKWARD = -1;
+constexpr int8_t FAST_DUTY = HOME_DUTY; // %
+constexpr int8_t SLOW_DUTY = HOME_DUTY / 2;
+constexpr float BACKOFF_DEG = 15.0f ;
+constexpr uint32_t BACKOFF_MS = 3000;
+constexpr uint32_t PAUSE_MS = 300;
+constexpr float REPEAT_TOL = 2.0f;
 }
 
 YawHoming::YawHoming(yawmotor &yaw, Encoder &enc, LimitSwitch &lim) : yaw_(yaw), enc_(enc), lim_(lim)
@@ -34,134 +35,100 @@ void YawHoming::start(){
 	yaw_.Motor_Enable();
 	enc_.enable();
 	lim_.clean();
-	hit_num_ = 0;
-	enter(State::SeekFast);
+	go(State::FAST);
 }
 
 void YawHoming::onLimitIrq(){
-	if (state_ != State::SeekFast && state_ != State::SeekSlow) return;
-	if (irq_flag_) return;
-	yaw_.Motor_SetDutyCycle(0);
-	irq_deg_ = enc_.getAngle();
-	irq_flag_ = true;
-}
-
-bool YawHoming::takeHit(float &deg){
-	if (!irq_flag_) return false;
-	irq_flag_ = false;
-	lim_.read();
-	if(!lim_.get()){
-		enter(state_);
-		return false;
-	}
-	deg = irq_deg_;
-	return true;
-}
-
-void YawHoming::enter(State s){
-	state_ = s;
-	t_enter_ = HAL_GetTick();
-
-	switch(s){
-	case State::SeekFast:
-		irq_flag_ = false;
-		yaw_.Motor_SetDutyCycle(TOWARD*SEEK_FAST_DUTY);
-		break;
-	case State::Backoff:
-		yaw_.Motor_SetDutyCycle(-TOWARD*BACKOFF_DUTY);
-		break;
-	case State::SeekSlow:
-		irq_flag_ = false;
-		yaw_.Motor_SetDutyCycle(TOWARD*SEEK_SLOW_DUTY);
-		break;
-	case State::MoveToZero:
-		break; //update()
-	default:
+	if (state_ == State::FAST || state_== State::SLOW){
 		yaw_.Motor_SetDutyCycle(0);
+		hit_angle_ = enc_.getAngle();
+		hit_ = true;
+	}
+}
+
+void YawHoming::go(State s){
+	state_ = s;
+	t_start_ = HAL_GetTick();
+	hit_ = false;
+	switch(s) {
+	case State::FAST: yaw_.Motor_SetDutyCycle(TOWARD * FAST_DUTY); break;
+	case State::BACK_OFF: yaw_.Motor_SetDutyCycle(BACKWARD * SLOW_DUTY); break;
+	case State::SLOW: yaw_.Motor_SetDutyCycle(TOWARD * SLOW_DUTY); break;
+	default: yaw_.Motor_SetDutyCycle(0); break; //IDLE, PAUSE, 0
+	}
+}
+
+void YawHoming::update(){
+	uint32_t time_in_state = HAL_GetTick() - t_start_;
+	lim_.read();
+	bool pressed = lim_.get();
+
+	switch(state_){
+	case State::IDLE:
+	case State::DONE:
+	case State::FAULT: break;
+	case State::FAST:
+		if (pressed) {
+			yaw_.Motor_SetDutyCycle(0);
+			first_hit_ = hit_ ? hit_angle_ : enc_.getAngle();
+			go(State::BACK_OFF);
+
+		}
+		else if (hit_){
+			go(State::FAST);
+
+		}
+		else if (time_in_state > HOME_TIMEOUT_MS){
+			go(State::FAULT);
+		}
+	break;
+
+	case State::BACK_OFF:
+		if(!pressed && fabsf(enc_.getAngle() - first_hit_) >= BACKOFF_DEG){
+			go(State::PAUSE);
+
+		}
+		else if (time_in_state > BACKOFF_MS) {
+			go(State::FAULT);
+		}
+		break;
+
+	case State::PAUSE:
+		if(time_in_state >= PAUSE_MS) go(State::SLOW);
+		break;
+	case State::SLOW:
+		if(pressed){
+			yaw_.Motor_SetDutyCycle(0); //stop motor
+			second_hit_ = hit_ ? hit_angle_ : enc_.getAngle(); //check if the second hit aligns with the first hit
+			if(fabsf(second_hit_ - first_hit_) > REPEAT_TOL) { // within tolerance
+				go(State::FAULT); // switch didn't trigger the same for both hits
+			}
+			else{
+				float coast = enc_.getAngle() - second_hit_;
+				enc_.setAngle(HOME_ANGLE_DEG + coast);
+				go(State::DONE);
+			}
+		} else if(hit_){ // if the system got a hit then the state goes to slow
+			go(State::SLOW);
+
+		} else if(time_in_state > HOME_TIMEOUT_MS){ // exceed timeout time
+			go(State::FAULT);
+		}
 		break;
 	}
 }
-void YawHoming::update(){
-		uint32_t dt = HAL_GetTick() - t_enter_;
-		float deg;
 
-		switch (state_){
-		case State::Idle:
-		case State::Done:
-		case State::Fault:
-			break;
-
-		case State::SeekFast:
-			if (takeHit(deg)) {
-				hit_deg_[0] = deg;
-				hit_num_ = 1;
-				enter(State::Backoff);
-			} else if (dt > SEEK_TIMEOUT_MS) {
-				enter(State::Fault);
-			}
-			break;
-
-		case State::Backoff:
-			if (fabsf(enc_.getAngle() - hit_deg_[0]) >= BACKOFF_DEG) {
-				enter(State::Settle);
-			} else if (dt > MOVE_TIMEOUT_MS) {
-				enter(State::Fault);
-			}
-			break;
-
-		case State::Settle:
-			if (dt >= SETTLE_MS) enter(State::SeekSlow);
-			break;
-
-		case State::SeekSlow:
-			if (takeHit(deg)) {
-				hit_deg_[1] = deg;
-				hit_num_ = 2;
-				if (fabsf(hit_deg_[1] - hit_deg_[0]) > REPEAT_TOL_DEG) {
-					enter(State::Fault); // switch not repeatable
-					break;
-				}
-				// motor coasted a bit past the edge, so account for it
-				float coast = enc_.getAngle() - deg;
-				enc_.setAngle(HOME_DEG + coast);
-				lim_.clean();
-				enter(State::MoveToZero);
-			} else if (dt > SEEK_TIMEOUT_MS) {
-				enter(State::Fault);
-			}
-			break;
-
-		case State::MoveToZero: {
-			float err = 0.0f - enc_.getAngle();
-			if (fabsf(err) <= ZERO_TOL_DEG) {
-				enter(State::Done);
-				break;
-			}
-			if (dt > MOVE_TIMEOUT_MS) {
-				enter(State::Fault);
-				break;
-			}
-			float cmd = ENC_SIGN * KP * err;
-			float mag = fabsf(cmd);
-			if (mag < MIN_DUTY) mag = MIN_DUTY;
-			if (mag > MAX_DUTY) mag = MAX_DUTY;
-			yaw_.Motor_SetDutyCycle((int8_t)(cmd < 0 ? -mag : mag));
-			break;
-		}
-		}
-}
 
 const char* YawHoming::stateName() const{
-		switch (state_){
-		case State::Idle:       return "IDLE";
-		case State::SeekFast:   return "SEEK_FAST";
-		case State::Backoff:    return "BACKOFF";
-		case State::Settle:     return "SETTLE";
-		case State::SeekSlow:   return "SEEK_SLOW";
-		case State::MoveToZero: return "MOVE_TO_ZERO";
-		case State::Done:       return "DONE";
-		case State::Fault:      return "FAULT";
-		}
-		return "?";
-	}
+	switch(state_){
+	case State::IDLE: return "IDLE";
+	case State::FAST: return "FAST";
+	case State::BACK_OFF: return "BACK_OFF";
+	case State::PAUSE: return "PAUSE";
+	case State::SLOW: return "SLOW";
+	case State::DONE: return "DONE";
+	case State::FAULT: return "FAULT";
 
+	}
+	return "?";
+}

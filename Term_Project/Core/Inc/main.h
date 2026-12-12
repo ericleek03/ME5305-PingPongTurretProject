@@ -46,6 +46,7 @@ extern "C" {
 #define SERVO_CHANNEL     TIM_CHANNEL_1   // SERVO   = PA8 (TIM1 CH1)
 #define LIM_ACTIVE_LOW    true            // limit switch to GND
 #define BEAM_ACTIVE_LOW   true
+#define ESTOP_ACTIVE_HIGH true
 
 #define CALIBRATE_ESC     0               // 1 = run ESC throttle calibration at startup
 #define HOME_ANGLE_DEG    45.0f           // yaw angle at LIM_A
@@ -54,11 +55,14 @@ extern "C" {
 #define FLYWHEEL_PCT      30              // 'f' key throttle
 #define YAW_PCT           30              // 'l' / 'r' key yaw speed
 
+#define REST_ANGLE		  0
+#define PUSH_ANGLE 		  180
 #define ENCODER_TEST      0               // 1 = run encoder/yaw test at boot instead of the turret
-#define ENC_CPR           1000            // encoder counts per output rev, measure with ENCODER_TEST
+#define ENC_CPR           8192            // encoder counts per output rev, measure with ENCODER_TEST
 #define YAW_MIN_DEG       -40.0f          // soft limits for aiming (LIM_A is at +45)
 #define YAW_MAX_DEG       40.0f
 #define AIM_STEP_DEG      5.0f            // 'l' / 'r' step
+#define FW_SPEED_CHECK 	  0
 /* USER CODE END ET */
 
 /* Exported constants --------------------------------------------------------*/
