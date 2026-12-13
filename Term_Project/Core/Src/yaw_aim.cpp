@@ -11,11 +11,11 @@
 
 
 namespace {
-constexpr int8_t ENC_SIGN = 1;
-constexpr float KP = 1.5f;
-constexpr float TOL_DEG  = 0.5f;
-constexpr int8_t MIN_DUTY  = 10;
-constexpr int8_t MAX_DUTY = 40;
+constexpr int8_t ENC_SIGN = 1; // switch if reversed
+constexpr float KP = 1.5f; // adjust based on physical tests
+constexpr float TOL_DEG  = 1.5f;
+constexpr int8_t MIN_DUTY  = 65;
+constexpr int8_t MAX_DUTY = 80;
 }
 
 YawAim::YawAim(yawmotor &yaw, Encoder &enc, float min_deg, float max_deg) : yaw_(yaw), enc_(enc), min_deg_(min_deg), max_deg_(max_deg){}

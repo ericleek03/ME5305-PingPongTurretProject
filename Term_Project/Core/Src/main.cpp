@@ -22,6 +22,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include <cstring>
+#include <cstdio>
 #include "BLDCMotor.h"
 #include "Servo.h"
 #include "encoder.h"
@@ -40,7 +41,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define AUTO_MODE 1
+#define AUTO_MODE true
 #define SPIN_PCT 20
 /* USER CODE END PD */
 
@@ -99,6 +100,7 @@ FlywheelEncoder mag2(&hspi2, GPIOB, GPIO_PIN_10);   // CS2 = PB10
 FlywheelEncoder mag3(&hspi2, ENC_CS3_GPIO_Port, ENC_CS3_Pin);
 Launch launch(Motor1, Motor2, Motor3, servo, beam, mag1, mag2, mag3);
 
+
 volatile bool estop_flag = false;
 volatile bool fire_flag = false;
 bool auto_mode = AUTO_MODE;
@@ -116,16 +118,17 @@ uint8_t read_key(){
 bool estop_pressed(){
 
 	bool high = HAL_GPIO_ReadPin(E_STOP_SENSE_GPIO_Port, E_STOP_SENSE_Pin) == GPIO_PIN_SET;
-	return ESTOP_ACTIVE_HIGH ? high : !high;
+	return ESTOP_ACTIVE_HIGH ? high : !high; // return true if high return false if not high
 }
+
 
 // keep all motors off for now
 void safe_outputs(){
 	__HAL_TIM_SET_COMPARE(&htim3, BLDC_CHANNEL_1, 1000);
-		__HAL_TIM_SET_COMPARE(&htim3, BLDC_CHANNEL_2, 1000);
-		__HAL_TIM_SET_COMPARE(&htim3, BLDC_CHANNEL_3, 1000);
-		__HAL_TIM_SET_COMPARE(&htim4, YAW_FWD_CHANNEL, 0);
-		__HAL_TIM_SET_COMPARE(&htim4, YAW_REV_CHANNEL, 0);
+	__HAL_TIM_SET_COMPARE(&htim3, BLDC_CHANNEL_2, 1000);
+	__HAL_TIM_SET_COMPARE(&htim3, BLDC_CHANNEL_3, 1000);
+	__HAL_TIM_SET_COMPARE(&htim4, YAW_FWD_CHANNEL, 0);
+	__HAL_TIM_SET_COMPARE(&htim4, YAW_REV_CHANNEL, 0);
 }
 /* USER CODE END 0 */
 
@@ -167,14 +170,13 @@ int main(void)
   MX_USB_OTG_FS_PCD_Init();
   MX_SPI2_Init();
   /* USER CODE BEGIN 2 */
-
-// initialization
- launch.init();
- launch.setThrottle(FLYWHEEL_PCT);
- limit.init();
- homing.start();
- print(auto_mode ? "\r\nAUTO: press the fire button to shoot\r\n"
-                   : "\r\nKEYS: a=arm f=spin up space=shoot x=stop l/r=aim h=home n=no spin t=topspin b=backspin j=rightspin k=leftspin\r\n");
+  // initialization
+   launch.init();
+   launch.setThrottle(FLYWHEEL_PCT);
+   limit.init();
+   homing.start();
+   print(auto_mode ? "\r\nAUTO: press the fire button to shoot\r\n"
+                     : "\r\nKEYS: a=arm f=spin up space=shoot x=stop l/r=aim h=home n=no spin t=topspin b=backspin j=rightspin k=leftspin\r\n");
 
   /* USER CODE END 2 */
 
@@ -184,69 +186,83 @@ int main(void)
   {
     /* USER CODE END WHILE */
 
-
-
     /* USER CODE BEGIN 3 */
-	  if (estop_pressed()) estop_flag = true;
-	 	  if (estop_flag){
-	 		  safe_outputs();
-	 		  if (read_key() == 'e' && !estop_pressed()){
-	 			  estop_flag = false;
-	 			  launch.stopWheels();
-	 			  aim.disable();
-	 			  homing.start();
-	 			  print("E-stop reset, homing\r\n");
-	 		  }
-	 		  continue;
-	 	  }
+	  if (estop_pressed()) estop_flag = true; //set eflag
+	  	 	  if (estop_flag){
+	  	 		  safe_outputs();
+	  	 		 static uint32_t t = 0;
+	  	 		 		  if (HAL_GetTick() - t > 1000) {   // once a second
+	  	 		 			  t = HAL_GetTick();
+	  	 		 			  print("E-STOP active, press e to reset\r\n");
+	  	 		 		  }
+	  	 		  if (read_key() == 'e' && !estop_pressed()){ // keep flag as false
+	  	 			  estop_flag = false;
+	  	 			  launch.stopWheels();
+	  	 			  aim.disable();
+	  	 			  homing.start();
+	  	 			  print("E-stop reset, homing\r\n");
+	  	 		  }
+	  	 		  continue;
+	  	 	  }
 
-	 	  uint8_t c = read_key();
-	 	  if (c=='m'){
-	 		  auto_mode = !auto_mode;
-	 		  print(auto_mode ? "AUTO mode \r\n" : "KEYBOARD mode \r\n");
+	  	 	  uint8_t c = read_key();
+	  		  if (c) {                       // echo the key back to PuTTY
+	  			  char s[4] = {(char)c, '\r', '\n', 0};
+	  			  print(s);
+	  		  }
+	  	 	  if (c=='m'){ // read key from putty
+	  	 		  auto_mode = !auto_mode;
+	  	 		  print(auto_mode ? "AUTO mode \r\n" : "KEYBOARD mode \r\n");
 
-	 	  }
+	  	 	  }
 
-	 	  if(!auto_mode) {
-	 		 switch(c){
-	 		 case 'a': launch.arm(); break;
-	 		 case 'f': launch.spinUp(); break;
-	 		 case ' ': if (homing.done()) launch.fire(); break;
-	 		 case 'x': launch.stopWheels(); break;
-	 		 case 'c': launch.clearJam(); break;
-	 		 case 'l': aim.nudge(-AIM_STEP_DEG); break;
-	 		 case 'r': aim.nudge(AIM_STEP_DEG); break;
-	 		 case 'h': aim.disable(); homing.start(); break;
-	 		 case 'n': launch.setSpin(0,0,0);  print("no spin\r\n"); break; //neutral
-	 		 case 't': launch.setSpin(SPIN_PCT, -SPIN_PCT/2, -SPIN_PCT/2); print("topspin\r\n"); break;
-	 		 case 'b': launch.setSpin(-SPIN_PCT, -SPIN_PCT/2, -SPIN_PCT/2); print("backspin\r\n"); break;
-	 		 case 'j': launch.setSpin(0, SPIN_PCT, -SPIN_PCT); print("side spin right\r\n");break;
-	 		 case 'k': launch.setSpin(0, -SPIN_PCT, SPIN_PCT); print("side spin left\r\n");break;
-	 		 }
-	 	  } else if (homing.done()){
-	 		  if (launch.state() == Launch::State::IDLE) launch.arm();
-	 		  if (launch.state() == Launch::State::ARMED) launch.spinUp();
-	 		  if (fire_flag){
-	 			  fire_flag = false;
-	 			  if (launch.state() == Launch::State::READY) launch.fire();
-	 			  if (launch.state() == Launch::State::JAM) launch.clearJam();
-	 		  }
-	 	  }
+	  	 	  if(!auto_mode) {
+	  	 		 switch(c){
+	  	 		 case 'a': launch.arm(); break;
+	  	 		 case 'f': launch.spinUp(); break;
+	  	 		 case ' ': if (homing.done()) launch.fire(); break;
+	  	 		 case 'x': launch.stopWheels(); break;
+	  	 		 case 'c': launch.clearJam(); break;
+	  	 		 case 'l': aim.nudge(-AIM_STEP_DEG); break;
+	  	 		 case 'r': aim.nudge(AIM_STEP_DEG); break;
+	  	 		 case 'h': aim.disable(); homing.start(); break;
+	  	 		 case 'n': launch.setSpin(0,0,0);  print("no spin\r\n"); break; //neutral
+	  	 		 case 't': launch.setSpin(SPIN_PCT, -SPIN_PCT/2, -SPIN_PCT/2); print("topspin\r\n"); break;
+	  	 		 case 'b': launch.setSpin(-SPIN_PCT, -SPIN_PCT/2, -SPIN_PCT/2); print("backspin\r\n"); break;
+	  	 		 case 'j': launch.setSpin(0, SPIN_PCT, -SPIN_PCT); print("side spin right\r\n");break;
+	  	 		 case 'k': launch.setSpin(0, -SPIN_PCT, SPIN_PCT); print("side spin left\r\n");break;
+	  	 		 }
+	  	 	  } else if (homing.done()){
+	  	 		  if (launch.state() == Launch::State::IDLE) launch.arm();
+	  	 		  if (launch.state() == Launch::State::ARMED) launch.spinUp();
+	  	 		  if (fire_flag){
+	  	 			  fire_flag = false;
+	  	 			  if (launch.state() == Launch::State::READY) launch.fire();
+	  	 			  if (launch.state() == Launch::State::JAM) launch.clearJam();
+	  	 		  }
+	  	 	  }
+	  	 	  //auto sequence
+	  	 	  homing.update();
+	  	 	  if (homing.done() && !aim.enabled()) aim.enable(0.0f);
+	  	 	  aim.update();
+	  	 	  launch.update();
 
-	 	  homing.update();
-	 	  if (homing.done() && !aim.enabled()) aim.enable(0.0f);
-	 	  aim.update();
-	 	  launch.update();
+	  	 	  static Launch::State last = Launch::State::IDLE;
+	  	 	  if (launch.state() != last){
+	  	 		  last = launch.state();
+	  	 		  print(launch.stateName());
+	  	 		  print("\r\n");
+	  	 	  }
+	  		  static YawHoming::State hlast = YawHoming::State::IDLE;
+	  		  if (homing.state() != hlast){
+	  		  	  hlast = homing.state();
+	  		  	  print("homing: ");
+	  		  	  print(homing.stateName());
+	  		  	  print("\r\n");}
 
-	 	  static Launch::State last = Launch::State::IDLE;
-	 	  if (launch.state() != last){
-	 		  last = launch.state();
-	 		  print(launch.stateName());
-	 		  print("\r\n");
-	 	  }
 
+	    }
 
-  }
   /* USER CODE END 3 */
 }
 
@@ -479,7 +495,7 @@ static void MX_TIM2_Init(void)
   sConfig.IC1Selection = TIM_ICSELECTION_DIRECTTI;
   sConfig.IC1Prescaler = TIM_ICPSC_DIV1;
   sConfig.IC1Filter = 0;
-  sConfig.IC2Polarity = TIM_ICPOLARITY_RISING;
+  sConfig.IC2Polarity = TIM_ICPOLARITY_FALLING;
   sConfig.IC2Selection = TIM_ICSELECTION_DIRECTTI;
   sConfig.IC2Prescaler = TIM_ICPSC_DIV1;
   sConfig.IC2Filter = 0;
@@ -781,7 +797,6 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin){
 void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
-	safe_outputs();
   /* User can add his own implementation to report the HAL error return state */
   __disable_irq();
   while (1)

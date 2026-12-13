@@ -10,7 +10,7 @@
 #include "main.h"
 
 // FAST: drive toward LIM_A
-// BACK_OFF back aaway a little
+// BACK_OFF back away a little
 // PAUSE wait so the turret stops shaking
 // SLOW come back slowly; the 2nd hit is the accurate one
 // DONE: encoder now says home angle deg at the switch.
@@ -20,11 +20,11 @@ namespace {
 constexpr int8_t TOWARD = 1; // +1 if positve duty moves toward LIM_a
 constexpr int8_t BACKWARD = -1;
 constexpr int8_t FAST_DUTY = HOME_DUTY; // %
-constexpr int8_t SLOW_DUTY = HOME_DUTY / 2;
-constexpr float BACKOFF_DEG = 15.0f ;
-constexpr uint32_t BACKOFF_MS = 3000;
-constexpr uint32_t PAUSE_MS = 300;
-constexpr float REPEAT_TOL = 2.0f;
+constexpr int8_t SLOW_DUTY = 60;
+constexpr float BACKOFF_DEG = 45.0f ;
+constexpr uint32_t BACKOFF_MS = 1500;
+constexpr uint32_t PAUSE_MS = 250;
+constexpr float REPEAT_TOL = 1.85f;
 }
 
 YawHoming::YawHoming(yawmotor &yaw, Encoder &enc, LimitSwitch &lim) : yaw_(yaw), enc_(enc), lim_(lim)
@@ -52,7 +52,7 @@ void YawHoming::go(State s){
 	hit_ = false;
 	switch(s) {
 	case State::FAST: yaw_.Motor_SetDutyCycle(TOWARD * FAST_DUTY); break;
-	case State::BACK_OFF: yaw_.Motor_SetDutyCycle(BACKWARD * SLOW_DUTY); break;
+	case State::BACK_OFF: yaw_.Motor_SetDutyCycle(-FAST_DUTY); break;
 	case State::SLOW: yaw_.Motor_SetDutyCycle(TOWARD * SLOW_DUTY); break;
 	default: yaw_.Motor_SetDutyCycle(0); break; //IDLE, PAUSE, 0
 	}

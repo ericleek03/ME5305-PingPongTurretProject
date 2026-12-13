@@ -46,13 +46,13 @@ extern "C" {
 #define SERVO_CHANNEL     TIM_CHANNEL_1   // SERVO   = PA8 (TIM1 CH1)
 #define LIM_ACTIVE_LOW    true            // limit switch to GND
 #define BEAM_ACTIVE_LOW   true
-#define ESTOP_ACTIVE_HIGH true
+#define ESTOP_ACTIVE_HIGH 0
 
 #define CALIBRATE_ESC     0               // 1 = run ESC throttle calibration at startup
 #define HOME_ANGLE_DEG    45.0f           // yaw angle at LIM_A
-#define HOME_DUTY         20              // homing speed (%), + = toward LIM_A
+#define HOME_DUTY         68              // homing speed (%), + = toward LIM_A
 #define HOME_TIMEOUT_MS   10000
-#define FLYWHEEL_PCT      30              // 'f' key throttle
+#define FLYWHEEL_PCT      15             // 'f' key throttle
 #define YAW_PCT           30              // 'l' / 'r' key yaw speed
 
 #define REST_ANGLE		  0

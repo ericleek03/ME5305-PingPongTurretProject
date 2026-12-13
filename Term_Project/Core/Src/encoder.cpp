@@ -7,6 +7,7 @@ void Encoder::enable(){
 
 }
 
+
 float Encoder::getAngle() const{
 	return getCount() * 360.0f / cpr_;
 
@@ -20,3 +21,4 @@ void Encoder::setAngle(float degrees) {
 int32_t Encoder::getCount() const{
 	return (int32_t)__HAL_TIM_GET_COUNTER(htim_);
 }
+

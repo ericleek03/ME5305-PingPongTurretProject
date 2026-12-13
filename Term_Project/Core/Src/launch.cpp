@@ -50,7 +50,7 @@ void Launch::setWheels(uint8_t pct){
 	for (int i = 0; i < 3; i++) motor_[i]->setThrottle(pct);
 }
 
-void Launch::setSpin(uint8_t s1, uint8_t s2, uint8_t s3){
+void Launch::setSpin(uint8_t s1, uint8_t s2, uint8_t s3){ // to change the spin of the ball
 
 	if (state_ == State::SPIN_UP || state_ == State::READY || state_ == State::RETURN){
 		motor_[0]->setThrottle(s1);
@@ -61,7 +61,7 @@ void Launch::setSpin(uint8_t s1, uint8_t s2, uint8_t s3){
 
 }
 
-void Launch::go(State s){
+void Launch::go(State s){ // state machine
 
 	state_ = s;
 	t_start_ = HAL_GetTick();
@@ -142,7 +142,7 @@ void Launch::setThrottle(int pct){
 bool Launch::wheelsSteady(){
 	if (FW_SPEED_CHECK){
 		uint32_t now = HAL_GetTick();
-		if (now - t_check_ < CHECK_MS) return false;
+		if (now - t_check_ < CHECK_MS) return false; //determine if the flywheel is good to shoot
 		t_check_ = now;
 
 		bool steady = true;

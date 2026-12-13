@@ -28,7 +28,7 @@ void Servo::write(uint16_t angle){
 	}
 	currentAngle_ = angle;
 
-	pulseUs_ = MIN_US + ((uint32_t)angle * (MAX_US - MIN_US)) / 180;
+	pulseUs_ = MIN_US + ((uint32_t)angle * (MAX_US - MIN_US)) / 180; // calibrated and calculated the pulse width between 0 and 180
 	__HAL_TIM_SET_COMPARE(htim_, channel_, pulseUs_);
 }
 
