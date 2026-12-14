@@ -47,18 +47,58 @@ void Launch::init(){
 
 void Launch::setWheels(uint8_t pct){
 	cmd_ = pct;
-	for (int i = 0; i < 3; i++) motor_[i]->setThrottle(pct);
+	for (int i = 0; i < 3; i++){
+		out_[i] = pct;
+		motor_[i]->setThrottle(pct);
+	}
 }
 
-void Launch::setSpin(uint8_t s1, uint8_t s2, uint8_t s3){ // to change the spin of the ball
+// Each wheel's goal is the base throttle plus its spin offset.
+// Done in int so a negative offset can't wrap around in a uint8_t.
+uint8_t Launch::wheelGoal(int i) const{
+	int goal = (int)target_ + spin_[i];
+	if (goal < 0) goal = 0;
+	if (goal > 100) goal = 100;
+	return (uint8_t)goal;
+}
 
+bool Launch::wheelsAtGoal() const{
+	for (int i = 0; i < 3; i++){
+		if (out_[i] != wheelGoal(i)) return false;
+	}
+	return true;
+}
+
+// One ramp step: each wheel moves at most RAMP_STEP % toward its own goal,
+// so a spin change is ramped the same way as a normal spin-up (limits supply current).
+void Launch::rampStep(){
+	for (int i = 0; i < 3; i++){
+		int next = out_[i];
+		int goal = wheelGoal(i);
+		if (next < goal) next = (next + RAMP_STEP > goal) ? goal : next + RAMP_STEP;
+		else if (next > goal) next = (next - RAMP_STEP < goal) ? goal : next - RAMP_STEP;
+		out_[i] = (uint8_t)next;
+		motor_[i]->setThrottle(out_[i]);
+	}
+	// keep cmd_ (base throttle, shown by throttleNow()) ramping toward target_ too
+	int c = cmd_;
+	if (c < target_) c = (c + RAMP_STEP > target_) ? target_ : c + RAMP_STEP;
+	else if (c > target_) c = (c - RAMP_STEP < target_) ? target_ : c - RAMP_STEP;
+	cmd_ = (uint8_t)c;
+}
+
+// Spin offsets are stored and reached through the normal SPIN_UP ramp,
+// never written straight to the ESCs (a big throttle step can draw 20-35 A per motor).
+void Launch::setSpin(int s1, int s2, int s3){ // to change the spin of the ball
+	int s[3] = {s1, s2, s3};
+	for (int i = 0; i < 3; i++){
+		if (s[i] < -100) s[i] = -100;
+		if (s[i] > 100) s[i] = 100;
+		spin_[i] = (int8_t)s[i];
+	}
 	if (state_ == State::SPIN_UP || state_ == State::READY || state_ == State::RETURN){
-		motor_[0]->setThrottle(s1);
-		motor_[1]->setThrottle(s2);
-		motor_[2]->setThrottle(s3);
 		go(State::SPIN_UP);
 	}
-
 }
 
 void Launch::go(State s){ // state machine
@@ -196,13 +236,10 @@ void Launch::update(){
 		break;
 
 	case State::SPIN_UP:
-		if (cmd_ != target_){
+		if (!wheelsAtGoal()){
 			if (now - t_check_ >= RAMP_MS){
 				t_check_ = now;
-				int next = cmd_;
-				if (next < target_) next = (next + RAMP_STEP > target_) ? target_ : next + RAMP_STEP;
-				if (next > target_) next = (next - RAMP_STEP < target_) ? target_ : next - RAMP_STEP;
-				setWheels((uint8_t)next);
+				rampStep();
 				t_start_ = now;
 			}
 		} else if (wheelsSteady()){
@@ -213,6 +250,7 @@ void Launch::update(){
 			go(State::WHEEL_FAULT);
 		}
 		break;
+
 	case State::READY:
 		if (FW_SPEED_CHECK){
 			for (int i = 0; i< 3; i++){
@@ -221,8 +259,9 @@ void Launch::update(){
 					break;
 				}
 			}
-			break;
 		}
+		break; // READY waits for fire(); without this it fell into FEED and went to JAM after FEED_MS
+
 	case State::FEED:
 		if (beam_.takeBreak() || (beam_.blocked() && !beam_was_blocked_)){
 			shots_++;
@@ -231,9 +270,10 @@ void Launch::update(){
 			go(State::JAM);
 		}
 		break;
+
 	case State::RETURN:
 		if (time_in_state >= RETURN_MIN_MS && wheelsRecovered()){
-			if (cmd_ != target_) go(State::SPIN_UP);
+			if (!wheelsAtGoal()) go(State::SPIN_UP);
 			else go(State::READY);
 		}
 		else if(time_in_state > RECOVER_TIMEOUT){

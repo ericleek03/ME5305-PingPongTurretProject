@@ -2,7 +2,7 @@
 
 Group project for ME5305, Mechatronics 3. A custom-designed turret that aims and launches ping-pong balls at different angles and speeds. A yaw motor with an encoder aims the turret, three BLDC flywheel motors launch the ball, and a servo feeds the balls into the flywheels. The firmware runs on a custom designed PCB with an STM32F411CEU6 MCU. 
 
-### Contributors: Micheal Duperly, Eric Lee
+### Contributors: Michael Duperly, Eric Lee
 
 ## Repository Layout
 ```text

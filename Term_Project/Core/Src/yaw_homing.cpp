@@ -52,7 +52,7 @@ void YawHoming::go(State s){
 	hit_ = false;
 	switch(s) {
 	case State::FAST: yaw_.Motor_SetDutyCycle(TOWARD * FAST_DUTY); break;
-	case State::BACK_OFF: yaw_.Motor_SetDutyCycle(-FAST_DUTY); break;
+	case State::BACK_OFF: yaw_.Motor_SetDutyCycle(BACKWARD * TOWARD * FAST_DUTY); break; // away from LIM_A for either TOWARD sign
 	case State::SLOW: yaw_.Motor_SetDutyCycle(TOWARD * SLOW_DUTY); break;
 	default: yaw_.Motor_SetDutyCycle(0); break; //IDLE, PAUSE, 0
 	}

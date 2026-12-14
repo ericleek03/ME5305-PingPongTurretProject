@@ -30,7 +30,7 @@ public:
 	bool clearJam();
 	void estopHalt(); // if pressed, goes back to ARMED
 	void setThrottle(int pct); // target flywheel speed
-	void setSpin(uint8_t s1, uint8_t s2, uint8_t s3);
+	void setSpin(int s1, int s2, int s3); // per-wheel offsets (%) from the base throttle, ramped
 
 	State state() const { return state_; }
 	const char* stateName() const;
@@ -43,7 +43,10 @@ public:
 
 private:
 	void go(State s);            // change state and set motors/servo for it
-		void setWheels(uint8_t pct);
+		void setWheels(uint8_t pct);     // all wheels to pct right now (only used to stop them)
+		uint8_t wheelGoal(int i) const;  // target_ + spin_[i], clamped to 0..100
+		bool wheelsAtGoal() const;       // every wheel is at its goal (ramp finished)
+		void rampStep();                 // move each wheel one RAMP_STEP toward its goal
 		bool wheelsSteady();         // every wheel has stopped speeding up
 		bool wheelsRecovered();      // every wheel is back near its READY speed after a shot
 
@@ -58,7 +61,9 @@ private:
 		uint32_t t_start_ = 0;       // when this state started
 		uint32_t t_check_ = 0;       // last ramp step / steady check
 		uint8_t target_ = 60;        // throttle we want (%)
-		uint8_t cmd_ = 0;            // throttle the ESCs get right now (%)
+		uint8_t cmd_ = 0;            // base throttle right now, ramps toward target_ (%)
+		int8_t spin_[3] = {0, 0, 0}; // spin offset for each wheel (%), set by setSpin()
+		uint8_t out_[3] = {0, 0, 0}; // throttle each ESC gets right now (%)
 		uint32_t shots_ = 0;
 		float ready_rpm_[3] = {0, 0, 0}; // each wheel's speed when it became READY
 		float prev_rpm_[3] = {0, 0, 0};  // for the steady check
