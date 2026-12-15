@@ -45,9 +45,19 @@ void Launch::init(){
 
 }
 
+
+
+
 void Launch::setWheels(uint8_t pct){
 	cmd_ = pct;
+<<<<<<< Updated upstream
 	for (int i = 0; i < 3; i++) motor_[i]->setThrottle(pct);
+=======
+	for (int i = 0; i < 3; i++){
+		wcmd_[i] = pct;
+		motor_[i]->setThrottle(pct);
+	}
+>>>>>>> Stashed changes
 }
 
 void Launch::setSpin(uint8_t s1, uint8_t s2, uint8_t s3){ // to change the spin of the ball
@@ -195,6 +205,7 @@ void Launch::update(){
 		if (time_in_state >= ARM_MS) go(State::ARMED);
 		break;
 
+<<<<<<< Updated upstream
 	case State::SPIN_UP:
 		if (cmd_ != target_){
 			if (now - t_check_ >= RAMP_MS){
@@ -203,16 +214,37 @@ void Launch::update(){
 				if (next < target_) next = (next + RAMP_STEP > target_) ? target_ : next + RAMP_STEP;
 				if (next > target_) next = (next - RAMP_STEP < target_) ? target_ : next - RAMP_STEP;
 				setWheels((uint8_t)next);
+=======
+	case State::SPIN_UP: {
+		int w = 0;
+		while (w < 3 && wcmd_[w] == target_) w++;     // first wheel not at target yet
+		if (w < 3){
+			if (now - t_check_ >= RAMP_MS){            // ramp only that wheel
+				t_check_ = now;
+				int next = wcmd_[w];
+				if (next < target_) next = (next + RAMP_STEP > target_) ? target_ : next + RAMP_STEP;
+				else                next = (next - RAMP_STEP < target_) ? target_ : next - RAMP_STEP;
+				wcmd_[w] = (uint8_t)next;
+				motor_[w]->setThrottle((uint8_t)next);
+>>>>>>> Stashed changes
 				t_start_ = now;
 			}
-		} else if (wheelsSteady()){
-			for (int i = 0; i < 3; i++) ready_rpm_[i] = enc_[i] ->rpm();
-			go(State::READY);
-		} else if (time_in_state > SPINUP_TIMEOUT){
-			slow_wheel_ = slowestWheel();
-			go(State::WHEEL_FAULT);
+		} else {                                       // all three at target
+			cmd_ = target_;
+			if (wheelsSteady()){
+				for (int i = 0; i < 3; i++) ready_rpm_[i] = enc_[i]->rpm();
+				go(State::READY);
+			} else if (time_in_state > SPINUP_TIMEOUT){
+				slow_wheel_ = slowestWheel();
+				go(State::WHEEL_FAULT);
+			}
 		}
 		break;
+<<<<<<< Updated upstream
+=======
+	}
+
+>>>>>>> Stashed changes
 	case State::READY:
 		if (FW_SPEED_CHECK){
 			for (int i = 0; i< 3; i++){

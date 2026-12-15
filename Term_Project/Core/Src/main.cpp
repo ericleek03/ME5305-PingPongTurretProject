@@ -41,8 +41,21 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+<<<<<<< Updated upstream
 #define AUTO_MODE true
+=======
+#define AUTO_MODE false
+#define ESC_TEST 0   // 1 = ESC bench test at boot instead of the turret, 0 = normal
+#define SERVO_TEST 0
+#define ENCODER_TEST 0
+>>>>>>> Stashed changes
 #define SPIN_PCT 20
+#define LOAD_MS 1000          // sequence: time at push / at rest per load try
+#define LOAD_TRIES 5          // sequence: give up loading after this many pushes
+#define AIM_TOL_DEG 2.0f      // sequence: close enough to SHOT_DEG to shoot
+#define AIM_TIMEOUT_MS 4000
+#define AFTER_SHOT_MS 1000    // keep wheels spinning this long after the shot
+#define SHOT_DEG 45.0f       // left, away from LIM_A
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -130,6 +143,281 @@ void safe_outputs(){
 	__HAL_TIM_SET_COMPARE(&htim4, YAW_FWD_CHANNEL, 0);
 	__HAL_TIM_SET_COMPARE(&htim4, YAW_REV_CHANNEL, 0);
 }
+<<<<<<< Updated upstream
+=======
+
+// move 1 deg every 5 ms instead of jumping
+// move step_deg every 5 ms instead of jumping
+void slow_move(int from, int to, int step_deg){
+	int step = (to > from) ? step_deg : -step_deg;
+	for (int a = from; (step > 0) ? (a < to) : (a > to); a += step){
+		servo.write(a);
+		HAL_Delay(5);
+	}
+	servo.write(to);
+}
+
+
+
+#if SERVO_TEST
+// servo push test: rest -> push -> rest every second, flywheels stay off
+void servo_test(){
+	servo.start();
+	slow_move(REST_ANGLE, PUSH_ANGLE,3);
+	print("\r\nSERVO TEST\r\n");
+	HAL_Delay(1000);
+
+	char s[48];
+	while (1){
+		if (estop_pressed()){             // hold at rest while e-stop is on
+			servo.write(REST_ANGLE);
+			continue;
+		}
+		slow_move(REST_ANGLE, PUSH_ANGLE,1);
+		HAL_Delay(3000);
+		snprintf(s, sizeof(s), "push %d  beam %s\r\n", servo.getAngle(), beam.blocked() ? "blocked" : "clear");
+		print(s);
+
+		slow_move(PUSH_ANGLE, REST_ANGLE,1);
+		HAL_Delay(3000);
+		snprintf(s, sizeof(s), "rest %d  beam %s\r\n", servo.getAngle(), beam.blocked() ? "blocked" : "clear");
+		print(s);
+	}
+}
+#endif
+
+#if ESC_TEST
+// ---------------- ESC bench test (ESC_TEST 1 in main.cpp) ----------------
+// Spins ONE flywheel at a time, slowly, from the PuTTY console.
+// No homing, no yaw, no Launch state machine. Throttle capped at ESC_TEST_MAX.
+// Keys: 1/2/3 = select motor (stops all first), + = up 1 %, - = down 1 %,
+//       0 or space = stop all. Prints throttle, pulse width and supply voltage.
+constexpr int ESC_TEST_MAX = 25;          // % cap for this test
+
+// VIN_SENSE (PA4, ADC1 IN4): divider gives VIN / 6 at the pin. Returns mV (0 = read failed).
+uint32_t read_vin_mv(){
+	HAL_ADC_Start(&hadc1);
+	if (HAL_ADC_PollForConversion(&hadc1, 2) != HAL_OK) return 0;
+	uint32_t counts = HAL_ADC_GetValue(&hadc1);    // 0..4095 for 0..3.3 V
+	return counts * 3300UL * 6UL / 4095UL;
+}
+
+
+void esc_test(){
+	BLDCMotor* m[3] = {&Motor1, &Motor2, &Motor3};
+	int sel = 0;                  // selected motor (0,1,2 = motor 1,2,3)
+	int pct = 0;                  // its throttle in %
+	uint32_t vin_min = 99999;     // lowest VIN since the last print (shows sag)
+	char buf[100];
+
+	auto all_stop = [&](){ for (int i = 0; i < 3; i++) m[i]->setThrottle(0); pct = 0; };
+	all_stop();                   // 1000 us on all three = ESCs can arm
+
+	print("\r\nESC TEST: hold 0 % for 3 s so the ESCs arm (listen for beeps)\r\n");
+	uint32_t t0 = HAL_GetTick();
+	while (HAL_GetTick() - t0 < 3000){ if (estop_pressed()) all_stop(); }
+	print("Keys: 1/2/3 select motor, + up 1%, - down 1%, 0 stop all\r\n");
+
+	uint32_t t_print = 0, t_adc = 0;
+	while (1){
+		uint32_t now = HAL_GetTick();
+
+		if (estop_pressed() && pct != 0){          // E-stop: drop to 0 % right away
+			all_stop();
+			print("E-STOP: all stopped\r\n");
+		}
+		if (now - t_adc >= 20){                    // sample VIN every 20 ms, keep the lowest
+			t_adc = now;
+			uint32_t v = read_vin_mv();
+			if (v != 0 && v < vin_min) vin_min = v;
+		}
+
+		uint8_t c = read_key();
+		bool changed = true;
+		switch (c){
+		case '1': case '2': case '3': all_stop(); sel = c - '1'; break;
+		case '+': case '=':
+			if (!estop_pressed() && pct < ESC_TEST_MAX) pct++;
+			m[sel]->setThrottle((uint8_t)pct);
+			break;
+		case '-': case '_':
+			if (pct > 0) pct--;
+			m[sel]->setThrottle((uint8_t)pct);
+			break;
+		case '0': case ' ': all_stop(); break;
+		default: changed = false; break;
+		}
+
+		if (changed || now - t_print >= 1000){     // print on every key, else once a second
+			t_print = now;
+			snprintf(buf, sizeof buf, "motor %d  %2d %%  %4d us  VIN %5lu mV  (min %5lu mV)%s\r\n",
+			         sel + 1, pct, pct ? 1100 + pct * 9 : 1000,
+			         (unsigned long)read_vin_mv(), (unsigned long)vin_min,
+			         estop_pressed() ? "  E-STOP" : "");
+			print(buf);
+			vin_min = 99999;
+		}
+	}
+}
+#endif
+
+
+#if ENCODER_TEST
+// yaw encoder test: jog the yaw motor and print the angle
+// keys: f = jog forward, b = jog backward, space = stop, z = zero the angle
+// motor is off between jogs, so you can also turn the turret by hand
+constexpr uint32_t JOG_MS = 300;      // how long one jog runs
+
+void encoder_test(){
+	yaw.init();
+	yaw.Motor_Enable();
+	encoder.enable();
+	encoder.setAngle(0.0f);
+	limit.init();
+	print("\r\nENCODER TEST: f=fwd b=back space=stop z=zero\r\n");
+
+	char s[64];
+	int dir = 0;                      // +1 fwd, -1 back, 0 stopped
+	uint32_t t_jog = 0, t_print = 0;
+	while (1){
+		uint32_t now = HAL_GetTick();
+		limit.read();
+
+		uint8_t c = read_key();
+		if (c == 'f'){ dir = 1;  t_jog = now; }
+		if (c == 'b'){ dir = -1; t_jog = now; }
+		if (c == ' '){ dir = 0; }
+		if (c == 'z'){ encoder.setAngle(0.0f); print("zeroed\r\n"); }
+
+		if (estop_pressed()) dir = 0;
+		if (dir == 1 && limit.get()) dir = 0;      // + is toward LIM_A, stop at the switch
+		if (now - t_jog >= JOG_MS) dir = 0;        // jog is over
+		yaw.Motor_SetDutyCycle((int8_t)(dir * YAW_PCT));
+
+		if (c || now - t_print >= 250){            // print on every key, else 4x a second
+			t_print = now;
+			int a = (int)(encoder.getAngle() * 100.0f);   // hundredths, printf has no %f here
+			int u = (a < 0) ? -a : a;
+			snprintf(s, sizeof(s), "count %7ld  angle %s%d.%02d deg  %s%s\r\n",
+			         (long)encoder.getCount(), a < 0 ? "-" : "", u / 100, u % 100,
+			         dir > 0 ? "FWD" : dir < 0 ? "BACK" : "stop",
+			         limit.get() ? "  LIM_A" : "");
+			print(s);
+		}
+	}
+}
+#endif
+
+enum class Seq {IDLE, HOME, LOAD, SPIN, AIM, SHOOT, DONE};
+Seq seq = Seq::IDLE;
+uint32_t seq_t = 0;          // when the current step (or load try) started
+int load_tries = 0;
+uint32_t shots_before = 0;
+
+void seq_start(){
+	if (seq != Seq::IDLE) return;
+	seq = Seq::HOME;
+	print("seq: start\r\n");
+}
+
+void seq_stop(){             // abort: servo to rest, wheels off, yaw back to center
+	if (seq == Seq::IDLE) return;
+	servo.write(REST_ANGLE);
+	launch.stopWheels();
+	aim.setTarget(0.0f);
+	seq = Seq::IDLE;
+	print("seq: stopped\r\n");
+}
+
+void seq_update(){           // call every loop pass
+	uint32_t now = HAL_GetTick();
+	switch (seq){
+	case Seq::IDLE: break;
+
+	case Seq::HOME:          // wait for homing to finish
+		if (homing.done()){
+			beam.clear();
+			slow_move(servo.getAngle(), PUSH_ANGLE, 3);
+			load_tries = 1;
+			seq_t = HAL_GetTick();
+			seq = Seq::LOAD;
+			print("seq: loading\r\n");
+		}
+		break;
+
+	case Seq::LOAD:          // push until the beam sees a ball, retry a few times
+		if (beam.takeBreak() || beam.blocked()){
+			servo.write(REST_ANGLE);
+			if (launch.state() == Launch::State::IDLE) launch.arm();
+			seq = Seq::SPIN;
+			print("seq: ball loaded, spinning up\r\n");
+		} else if (now - seq_t >= LOAD_MS){
+			if (servo.getAngle() == PUSH_ANGLE){
+				servo.write(REST_ANGLE);             // no ball yet, go back down
+			} else if (load_tries >= LOAD_TRIES){
+				print("seq: no ball\r\n");
+				seq_stop();
+			} else {
+				slow_move(REST_ANGLE, PUSH_ANGLE, 3); // try again
+				load_tries++;
+			}
+			seq_t = HAL_GetTick();
+		}
+		break;
+
+	case Seq::SPIN:          // arm, then ramp the flywheels up
+		if (launch.state() == Launch::State::ARMED) launch.spinUp();
+		if (launch.state() == Launch::State::READY){
+			aim.setTarget(SHOT_DEG);
+			seq_t = now;
+			seq = Seq::AIM;
+			print("seq: aiming\r\n");
+		} else if (launch.state() == Launch::State::WHEEL_FAULT){
+			print("seq: wheel fault\r\n");
+			seq_stop();
+		}
+		break;
+
+	case Seq::AIM: {         // wait until yaw reaches the shot angle
+		float err = encoder.getAngle() - aim.target();
+		if (err < 0) err = -err;                  // absolute value
+		if (err <= AIM_TOL_DEG){
+			shots_before = launch.shots();
+			launch.fire();
+			seq_t = now;
+			seq = Seq::SHOOT;
+			print("seq: shoot\r\n");
+		} else if (now - seq_t >= AIM_TIMEOUT_MS){
+			print("seq: aim timeout\r\n");
+			seq_stop();
+		}
+		break;
+	}
+
+	case Seq::SHOOT:         // wait for the beam to count the shot
+		if (launch.state() == Launch::State::READY) launch.fire();   // fire didn't take, try again
+		if (launch.shots() != shots_before){
+			seq_t = now;
+			seq = Seq::DONE;
+		} else if (launch.state() == Launch::State::JAM){
+			print("seq: jam\r\n");
+			seq_stop();
+		}
+		break;
+
+	case Seq::DONE:          // let the ball clear the wheels, then stop and recenter
+		if (now - seq_t >= AFTER_SHOT_MS){
+			launch.stopWheels();
+			aim.setTarget(0.0f);
+			seq = Seq::IDLE;
+			print("seq: done\r\n");
+		}
+		break;
+	}
+}
+
+
+>>>>>>> Stashed changes
 /* USER CODE END 0 */
 
 /**
@@ -172,9 +460,21 @@ int main(void)
   /* USER CODE BEGIN 2 */
   // initialization
    launch.init();
+<<<<<<< Updated upstream
+=======
+#if SERVO_TEST
+   servo_test();   // never returns, flywheels and yaw stay off
+#endif
+#if ESC_TEST
+   esc_test();   // never returns, so homing and the normal loop don't run (yaw won't move)
+#endif
+#if ENCODER_TEST
+   encoder_test();  // never returns
+#endif
+>>>>>>> Stashed changes
    launch.setThrottle(FLYWHEEL_PCT);
    limit.init();
-   homing.start();
+   //homing.start();
    print(auto_mode ? "\r\nAUTO: press the fire button to shoot\r\n"
                      : "\r\nKEYS: a=arm f=spin up space=shoot x=stop l/r=aim h=home n=no spin t=topspin b=backspin j=rightspin k=leftspin\r\n");
 
@@ -190,6 +490,7 @@ int main(void)
 	  if (estop_pressed()) estop_flag = true; //set eflag
 	  	 	  if (estop_flag){
 	  	 		  safe_outputs();
+	  	 		  seq_stop();                       // cancel the sequence
 	  	 		 static uint32_t t = 0;
 	  	 		 		  if (HAL_GetTick() - t > 1000) {   // once a second
 	  	 		 			  t = HAL_GetTick();
@@ -215,6 +516,8 @@ int main(void)
 	  	 		  print(auto_mode ? "AUTO mode \r\n" : "KEYBOARD mode \r\n");
 
 	  	 	  }
+	  	 	 if (c == 'g') seq_start();          // run the whole sequence (both modes)
+	  	     if (c == 'x') seq_stop();
 
 	  	 	  if(!auto_mode) {
 	  	 		 switch(c){
@@ -232,33 +535,35 @@ int main(void)
 	  	 		 case 'j': launch.setSpin(0, SPIN_PCT, -SPIN_PCT); print("side spin right\r\n");break;
 	  	 		 case 'k': launch.setSpin(0, -SPIN_PCT, SPIN_PCT); print("side spin left\r\n");break;
 	  	 		 }
-	  	 	  } else if (homing.done()){
-	  	 		  if (launch.state() == Launch::State::IDLE) launch.arm();
-	  	 		  if (launch.state() == Launch::State::ARMED) launch.spinUp();
-	  	 		  if (fire_flag){
-	  	 			  fire_flag = false;
-	  	 			  if (launch.state() == Launch::State::READY) launch.fire();
-	  	 			  if (launch.state() == Launch::State::JAM) launch.clearJam();
-	  	 		  }
+	  	 	  } else if (fire_flag){             // auto: fire button runs the whole sequence
+	  	 		  fire_flag = false;
+	  	 		  seq_start();
 	  	 	  }
 	  	 	  //auto sequence
-	  	 	  homing.update();
-	  	 	  if (homing.done() && !aim.enabled()) aim.enable(0.0f);
-	  	 	  aim.update();
-	  	 	  launch.update();
+	  	 	//auto sequence
+	  	    homing.update();
+	  	 	if (homing.done() && !aim.enabled()) aim.enable(0.0f);
+	  	 	aim.update();
+	  	 	launch.update();
+	  	 	seq_update();
 
-	  	 	  static Launch::State last = Launch::State::IDLE;
-	  	 	  if (launch.state() != last){
-	  	 		  last = launch.state();
-	  	 		  print(launch.stateName());
-	  	 		  print("\r\n");
-	  	 	  }
-	  		  static YawHoming::State hlast = YawHoming::State::IDLE;
-	  		  if (homing.state() != hlast){
-	  		  	  hlast = homing.state();
-	  		  	  print("homing: ");
-	  		  	  print(homing.stateName());
-	  		  	  print("\r\n");}
+	  	 	static Launch::State last = Launch::State::IDLE;
+	  	 	if (launch.state() != last){
+	  	 	last = launch.state();
+	  	 	print(launch.stateName());
+	  	 	print("\r\n");
+	  	 		  	 	  }
+	  	 	static YawHoming::State hlast = YawHoming::State::IDLE;
+	  	    if (homing.state() != hlast){
+	  	 	hlast = homing.state();
+	  	 	print("homing: ");
+	  	 	print(homing.stateName());
+	  	 	print("\r\n");}
+
+	  		  // homing sequence
+	  		  //start feeding balls up. make sure number of ball is counted to a certain number of balls, probably 7 balls until it shoots
+	  		  //beam is broken start arming and spinning up flywheel one at a time
+	  		  //yaw turns left 45 deg and shoots ball
 
 
 	    }

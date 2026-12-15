@@ -20,7 +20,7 @@ namespace {
 constexpr int8_t TOWARD = 1; // +1 if positve duty moves toward LIM_a
 constexpr int8_t BACKWARD = -1;
 constexpr int8_t FAST_DUTY = HOME_DUTY; // %
-constexpr int8_t SLOW_DUTY = 60;
+constexpr int8_t SLOW_DUTY = 72;
 constexpr float BACKOFF_DEG = 45.0f ;
 constexpr uint32_t BACKOFF_MS = 1500;
 constexpr uint32_t PAUSE_MS = 250;
@@ -52,7 +52,11 @@ void YawHoming::go(State s){
 	hit_ = false;
 	switch(s) {
 	case State::FAST: yaw_.Motor_SetDutyCycle(TOWARD * FAST_DUTY); break;
+<<<<<<< Updated upstream
 	case State::BACK_OFF: yaw_.Motor_SetDutyCycle(-FAST_DUTY); break;
+=======
+	case State::BACK_OFF: yaw_.Motor_SetDutyCycle(BACKWARD * TOWARD * SLOW_DUTY); break; // away from LIM_A for either TOWARD sign
+>>>>>>> Stashed changes
 	case State::SLOW: yaw_.Motor_SetDutyCycle(TOWARD * SLOW_DUTY); break;
 	default: yaw_.Motor_SetDutyCycle(0); break; //IDLE, PAUSE, 0
 	}
