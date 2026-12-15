@@ -41,8 +41,9 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define AUTO_MODE true
-#define ESC_TEST 1   // 1 = ESC bench test at boot instead of the turret, 0 = normal
+#define AUTO_MODE false
+#define ESC_TEST 0   // 1 = ESC bench test at boot instead of the turret, 0 = normal
+#define NO_YAW	1    // 1 = yaw not used: skip homing, allow firing without it
 #define SPIN_PCT 20
 /* USER CODE END PD */
 
@@ -108,6 +109,49 @@ bool auto_mode = AUTO_MODE;
 
 void print(const char *s){
 	HAL_UART_Transmit(&huart1, (uint8_t*)s, strlen(s), 100);
+}
+
+// Key list, printed at startup and by '?'. Only one copy, so the two can't drift apart.
+static const char KEYS_HELP[] =
+	"\r\n"
+	"KEYS:\r\n"
+	"	a=arm\r\n"
+	"	f=spin up\r\n"
+	"	space=shoot (wheels stopped: just pops a ball out)\r\n"
+	"	x=stop\r\n"
+	"	c=clear jam\r\n"
+	"	l/r=aim\r\n"
+	"	h=home\r\n"
+	"	n=no spin\r\n"
+	"	t=topspin\r\n"
+	"	b=backspin\r\n"
+	"	j=rightspin\r\n"
+	"	k=leftspin\r\n"
+	"	m=auto/keyboard\r\n"
+	"	e=clear E-stop\r\n"
+	"	?=reprint key list\r\n";
+
+// Wheels-off "pop": push one ball out without spinning the flywheels.
+// Piston goes up for POP_MS, then back down. Only while Launch isn't using
+// the servo (IDLE or ARMED); with the wheels at speed, space does a normal fire().
+constexpr uint32_t POP_MS = 2000;   // how long the piston stays up
+uint32_t pop_start = 0;
+bool popping = false;
+
+void pop_ball(){
+	Launch::State st = launch.state();
+	if (popping || (st != Launch::State::IDLE && st != Launch::State::ARMED)) return;
+	servo.write(PUSH_ANGLE);
+	pop_start = HAL_GetTick();
+	popping = true;
+	print("pop (wheels stopped)\r\n");
+}
+
+void pop_update(){   // call every loop pass: brings the piston back down after POP_MS
+	if (popping && HAL_GetTick() - pop_start >= POP_MS){
+		servo.write(REST_ANGLE);
+		popping = false;
+	}
 }
 
 uint8_t read_key(){
@@ -253,9 +297,10 @@ int main(void)
 #endif
    launch.setThrottle(FLYWHEEL_PCT);
    limit.init();
+#if !NO_YAW
    homing.start();
-   print(auto_mode ? "\r\nAUTO: press the fire button to shoot\r\n"
-                     : "\r\nKEYS: a=arm f=spin up space=shoot x=stop l/r=aim h=home n=no spin t=topspin b=backspin j=rightspin k=leftspin\r\n");
+#endif
+   print(auto_mode ? "\r\nAUTO: press the fire button to shoot\r\n" : KEYS_HELP);
 
   /* USER CODE END 2 */
 
@@ -266,6 +311,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+	  pop_update();   // finish a wheels-off pop (runs even during E-stop)
 	  if (estop_pressed()) estop_flag = true; //set eflag
 	  	 	  if (estop_flag){
 	  	 		  safe_outputs();
@@ -278,7 +324,9 @@ int main(void)
 	  	 			  estop_flag = false;
 	  	 			  launch.stopWheels();
 	  	 			  aim.disable();
+					# if !NO_YAW
 	  	 			  homing.start();
+					#endif
 	  	 			  print("E-stop reset, homing\r\n");
 	  	 		  }
 	  	 		  continue;
@@ -299,7 +347,13 @@ int main(void)
 	  	 		 switch(c){
 	  	 		 case 'a': launch.arm(); break;
 	  	 		 case 'f': launch.spinUp(); break;
-	  	 		 case ' ': if (homing.done()) launch.fire(); break;
+	  	 		 case ' ':
+	  	 			 if (launch.state() == Launch::State::READY){
+	  	 				 if (homing.done() || NO_YAW) launch.fire();   // wheels at speed: normal shot
+	  	 			 } else {
+	  	 				 pop_ball();                                   // wheels stopped: just push a ball out
+	  	 			 }
+	  	 			 break;
 	  	 		 case 'x': launch.stopWheels(); break;
 	  	 		 case 'c': launch.clearJam(); break;
 	  	 		 case 'l': aim.nudge(-AIM_STEP_DEG); break;
@@ -310,8 +364,9 @@ int main(void)
 	  	 		 case 'b': launch.setSpin(-SPIN_PCT, -SPIN_PCT/2, -SPIN_PCT/2); print("backspin\r\n"); break;
 	  	 		 case 'j': launch.setSpin(0, SPIN_PCT, -SPIN_PCT); print("side spin right\r\n");break;
 	  	 		 case 'k': launch.setSpin(0, -SPIN_PCT, SPIN_PCT); print("side spin left\r\n");break;
+	  	 		 case '?': print(KEYS_HELP); break;
 	  	 		 }
-	  	 	  } else if (homing.done()){
+	  	 	  } else if (homing.done() || NO_YAW){
 	  	 		  if (launch.state() == Launch::State::IDLE) launch.arm();
 	  	 		  if (launch.state() == Launch::State::ARMED) launch.spinUp();
 	  	 		  if (fire_flag){

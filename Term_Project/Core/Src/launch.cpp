@@ -28,7 +28,7 @@ constexpr uint32_t RETURN_MS = 600;
 constexpr uint32_t ARM_MS = 2000;
 constexpr uint8_t  RAMP_STEP = 2;
 constexpr uint32_t RAMP_MS = 30;
-constexpr uint8_t  MIN_SHOT = 15;
+constexpr uint8_t  MIN_SHOT = 8;
 constexpr uint32_t FEED_MS = 800;
 constexpr uint32_t RETURN_MIN_MS = 300;
 }

@@ -52,11 +52,11 @@ extern "C" {
 #define HOME_ANGLE_DEG    45.0f           // yaw angle at LIM_A
 #define HOME_DUTY         68              // homing speed (%), + = toward LIM_A
 #define HOME_TIMEOUT_MS   10000
-#define FLYWHEEL_PCT      15             // 'f' key throttle
+#define FLYWHEEL_PCT      8             // 'f' key throttle
 #define YAW_PCT           30              // 'l' / 'r' key yaw speed
 
-#define REST_ANGLE		  0
-#define PUSH_ANGLE 		  180
+#define REST_ANGLE        175   // piston DOWN: chamber open, waiting for a ball
+#define PUSH_ANGLE        5     // piston UP: pushes the ball into the wheels
 #define ENCODER_TEST      0               // 1 = run encoder/yaw test at boot instead of the turret
 #define ENC_CPR           8192            // encoder counts per output rev, measure with ENCODER_TEST
 #define YAW_MIN_DEG       -40.0f          // soft limits for aiming (LIM_A is at +45)
