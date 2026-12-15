@@ -42,6 +42,7 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 #define AUTO_MODE true
+#define ESC_TEST 1   // 1 = ESC bench test at boot instead of the turret, 0 = normal
 #define SPIN_PCT 20
 /* USER CODE END PD */
 
@@ -86,9 +87,9 @@ static void MX_SPI2_Init(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 yawmotor yaw(&htim4, YAW_FWD_CHANNEL, YAW_REV_CHANNEL);
-BLDCMotor Motor1(&htim3, BLDC_CHANNEL_1, 1000, 2000);
-BLDCMotor Motor2(&htim3, BLDC_CHANNEL_2, 1000,2000);
-BLDCMotor Motor3(&htim3, BLDC_CHANNEL_3, 1000, 2000);
+BLDCMotor Motor1(&htim3, BLDC_CHANNEL_1, 1100, 2000);
+BLDCMotor Motor2(&htim3, BLDC_CHANNEL_2, 1100,2000);
+BLDCMotor Motor3(&htim3, BLDC_CHANNEL_3, 1100, 2000);
 Servo servo(&htim1, SERVO_CHANNEL, 0, 300);
 Encoder encoder(&htim2, ENC_CPR); // for now
 LimitSwitch limit(LIM_A_GPIO_Port, LIM_A_Pin,LIM_ACTIVE_LOW);
@@ -130,6 +131,81 @@ void safe_outputs(){
 	__HAL_TIM_SET_COMPARE(&htim4, YAW_FWD_CHANNEL, 0);
 	__HAL_TIM_SET_COMPARE(&htim4, YAW_REV_CHANNEL, 0);
 }
+
+#if ESC_TEST
+// ---------------- ESC bench test (ESC_TEST 1 in main.cpp) ----------------
+// Spins ONE flywheel at a time, slowly, from the PuTTY console.
+// No homing, no yaw, no Launch state machine. Throttle capped at ESC_TEST_MAX.
+// Keys: 1/2/3 = select motor (stops all first), + = up 1 %, - = down 1 %,
+//       0 or space = stop all. Prints throttle, pulse width and supply voltage.
+constexpr int ESC_TEST_MAX = 25;          // % cap for this test
+
+// VIN_SENSE (PA4, ADC1 IN4): divider gives VIN / 6 at the pin. Returns mV (0 = read failed).
+uint32_t read_vin_mv(){
+	HAL_ADC_Start(&hadc1);
+	if (HAL_ADC_PollForConversion(&hadc1, 2) != HAL_OK) return 0;
+	uint32_t counts = HAL_ADC_GetValue(&hadc1);    // 0..4095 for 0..3.3 V
+	return counts * 3300UL * 6UL / 4095UL;
+}
+
+void esc_test(){
+	BLDCMotor* m[3] = {&Motor1, &Motor2, &Motor3};
+	int sel = 0;                  // selected motor (0,1,2 = motor 1,2,3)
+	int pct = 0;                  // its throttle in %
+	uint32_t vin_min = 99999;     // lowest VIN since the last print (shows sag)
+	char buf[100];
+
+	auto all_stop = [&](){ for (int i = 0; i < 3; i++) m[i]->setThrottle(0); pct = 0; };
+	all_stop();                   // 1000 us on all three = ESCs can arm
+
+	print("\r\nESC TEST: hold 0 % for 3 s so the ESCs arm (listen for beeps)\r\n");
+	uint32_t t0 = HAL_GetTick();
+	while (HAL_GetTick() - t0 < 3000){ if (estop_pressed()) all_stop(); }
+	print("Keys: 1/2/3 select motor, + up 1%, - down 1%, 0 stop all\r\n");
+
+	uint32_t t_print = 0, t_adc = 0;
+	while (1){
+		uint32_t now = HAL_GetTick();
+
+		if (estop_pressed() && pct != 0){          // E-stop: drop to 0 % right away
+			all_stop();
+			print("E-STOP: all stopped\r\n");
+		}
+		if (now - t_adc >= 20){                    // sample VIN every 20 ms, keep the lowest
+			t_adc = now;
+			uint32_t v = read_vin_mv();
+			if (v != 0 && v < vin_min) vin_min = v;
+		}
+
+		uint8_t c = read_key();
+		bool changed = true;
+		switch (c){
+		case '1': case '2': case '3': all_stop(); sel = c - '1'; break;
+		case '+': case '=':
+			if (!estop_pressed() && pct < ESC_TEST_MAX) pct++;
+			m[sel]->setThrottle((uint8_t)pct);
+			break;
+		case '-': case '_':
+			if (pct > 0) pct--;
+			m[sel]->setThrottle((uint8_t)pct);
+			break;
+		case '0': case ' ': all_stop(); break;
+		default: changed = false; break;
+		}
+
+		if (changed || now - t_print >= 1000){     // print on every key, else once a second
+			t_print = now;
+			snprintf(buf, sizeof buf, "motor %d  %2d %%  %4d us  VIN %5lu mV  (min %5lu mV)%s\r\n",
+			         sel + 1, pct, pct ? 1100 + pct * 9 : 1000,
+			         (unsigned long)read_vin_mv(), (unsigned long)vin_min,
+			         estop_pressed() ? "  E-STOP" : "");
+			print(buf);
+			vin_min = 99999;
+		}
+	}
+}
+#endif
+
 /* USER CODE END 0 */
 
 /**
@@ -172,6 +248,9 @@ int main(void)
   /* USER CODE BEGIN 2 */
   // initialization
    launch.init();
+#if ESC_TEST
+   esc_test();   // never returns, so homing and the normal loop don't run (yaw won't move)
+#endif
    launch.setThrottle(FLYWHEEL_PCT);
    limit.init();
    homing.start();

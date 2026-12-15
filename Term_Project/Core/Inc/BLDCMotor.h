@@ -13,7 +13,9 @@
 
 class BLDCMotor{
 public:
-	BLDCMotor(TIM_HandleTypeDef* htim, uint32_t channel, uint16_t minPulse = 1000, uint16_t maxPulse = 2000);
+	// idlePulse = sent for 0 % (stop / arm). minPulse..maxPulse = range used for 1..100 %.
+	// minPulse/maxPulse must match the ESC's PPM Min/Max Throttle (BLHeliSuite).
+	BLDCMotor(TIM_HandleTypeDef* htim, uint32_t channel, uint16_t minPulse = 1100, uint16_t maxPulse = 2000, uint16_t idlePulse = 1000);
 	void start();
 	void arm();
 	void setThrottle(uint8_t percent);
@@ -27,7 +29,7 @@ private:
 
 	uint16_t _minPulse;
 	uint16_t _maxPulse;
-
+	uint16_t _idlePulse;
 };
 
 
