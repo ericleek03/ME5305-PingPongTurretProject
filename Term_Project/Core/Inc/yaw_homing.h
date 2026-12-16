@@ -16,7 +16,7 @@
 class YawHoming{
 
 public:
-	enum class State { IDLE, FAST, BACK_OFF, PAUSE, SLOW, DONE, FAULT};
+	enum class State {IDLE, FAST, HIT_PAUSE, BACK_OFF, PAUSE, SLOW, CENTER, DONE, FAULT};
 
 	YawHoming(yawmotor &yaw, Encoder &enc, LimitSwitch &lim);
 	void start();       // kick off calibration
@@ -28,7 +28,7 @@ public:
 	bool done() const { return state_ == State::DONE; }
 	float firstHit() const { return first_hit_; } //raw angle at hit 1
 	float secondHit() const {return second_hit_; } // raw angle at hit 2
-
+	bool hitFromIrq() const { return hit_; }
 private:
 	void go(State s); // changing state s
 	yawmotor &yaw_;

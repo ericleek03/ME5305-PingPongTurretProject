@@ -65,7 +65,11 @@ private:
 		uint8_t steady_count_ = 0;
 		int slow_wheel_ = -1;
 		bool beam_was_blocked_ = false;  // something already in the beam when FEED started
+<<<<<<< Updated upstream
 		uint8_t wcmd_[3] = {0, 0, 0};   // each wheel's throttle right now (%)
+=======
+		uint32_t next_wheel_t_ = 0;   // don't start the next wheel before this time
+>>>>>>> Stashed changes
 };
 
 #endif /* INC_LAUNCH_H_ */

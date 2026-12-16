@@ -42,6 +42,7 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 <<<<<<< Updated upstream
+<<<<<<< Updated upstream
 #define AUTO_MODE true
 =======
 #define AUTO_MODE false
@@ -56,6 +57,22 @@
 #define AIM_TIMEOUT_MS 4000
 #define AFTER_SHOT_MS 1000    // keep wheels spinning this long after the shot
 #define SHOT_DEG 45.0f       // left, away from LIM_A
+=======
+#define AUTO_MODE true
+#define ESC_TEST 0   // 1 = ESC bench test at boot instead of the turret, 0 = normal
+#define NO_YAW	0    // 1 = yaw not used: skip homing, allow firing without it
+#define SPIN_PCT 12
+#define SWEEP_LEFT_DEG  50.0f    // how far left of center the sweep goes
+#define SWEEP_RIGHT_DEG 40.0f    // how far right of center the sweep goes
+#define SWEEP_TOL_DEG  2.0f      // close enough to an end to turn around
+#define SWEEP_FLIP_MS  2000      // turn around anyway if an end isn't reached in time
+#define SWEEP_DWELL_MS 2000      // how long to stay at each end
+#define SWEEP_LEFT_DWELL_MS  2000     // hold at the left end
+#define SWEEP_RIGHT_DWELL_MS 2000    // hold at the right end
+#define SWEEP_START_MS 5000      // hold at center this long after homing before sweeping
+#define SWEEP_MID_DWELL_MS 2000  // how long to stay at the middle (ends use SWEEP_DWELL_MS)
+
+>>>>>>> Stashed changes
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -99,10 +116,17 @@ static void MX_SPI2_Init(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 yawmotor yaw(&htim4, YAW_FWD_CHANNEL, YAW_REV_CHANNEL);
+<<<<<<< Updated upstream
 BLDCMotor Motor1(&htim3, BLDC_CHANNEL_1, 1000, 2000);
 BLDCMotor Motor2(&htim3, BLDC_CHANNEL_2, 1000,2000);
 BLDCMotor Motor3(&htim3, BLDC_CHANNEL_3, 1000, 2000);
 Servo servo(&htim1, SERVO_CHANNEL, 0, 300);
+=======
+BLDCMotor Motor1(&htim3, BLDC_CHANNEL_1, 1100, 2000);
+BLDCMotor Motor2(&htim3, BLDC_CHANNEL_2, 1100,2000);
+BLDCMotor Motor3(&htim3, BLDC_CHANNEL_3, 1100, 2000);
+Servo servo(&htim1, SERVO_CHANNEL, 0, 180);
+>>>>>>> Stashed changes
 Encoder encoder(&htim2, ENC_CPR); // for now
 LimitSwitch limit(LIM_A_GPIO_Port, LIM_A_Pin,LIM_ACTIVE_LOW);
 YawHoming homing(yaw, encoder, limit);
@@ -122,6 +146,100 @@ void print(const char *s){
 	HAL_UART_Transmit(&huart1, (uint8_t*)s, strlen(s), 100);
 }
 
+<<<<<<< Updated upstream
+=======
+
+// auto mode: hold at center, then sweep between center - left and center + right, holding at each end
+// auto mode: hold at center, then visit right end -> middle -> left end -> middle -> ..., holding at each
+float sweep_center = -45.0f;
+int sweep_step = 0;              // which stop in SWEEP_STOPS we're heading to
+uint32_t sweep_t = 0;
+uint32_t sweep_start_t = 0;      // when the sweep was turned on
+bool sweep_dwell = false;        // true while holding at a stop
+
+const float SWEEP_STOPS[4] = { SWEEP_RIGHT_DEG, 0.0f, -SWEEP_LEFT_DEG, 0.0f };   // offsets from center
+const uint32_t SWEEP_HOLDS[4] = { SWEEP_RIGHT_DWELL_MS, SWEEP_MID_DWELL_MS,
+                                  SWEEP_LEFT_DWELL_MS,  SWEEP_MID_DWELL_MS };
+
+void sweep_update(){
+	if (!auto_mode || !aim.enabled()) return;
+	uint32_t now = HAL_GetTick();
+
+	if (now - sweep_start_t < SWEEP_START_MS){           // hold at center first
+		aim.setTarget(sweep_center);
+		sweep_t = now;
+		return;
+	}
+
+	float offset = SWEEP_STOPS[sweep_step];
+	float target = sweep_center + offset;
+	aim.setTarget(target);
+
+	if (sweep_dwell){                                   // holding at this stop
+		uint32_t hold = SWEEP_HOLDS[sweep_step];
+		if (now - sweep_t >= hold){
+			sweep_dwell = false;
+			sweep_step = (sweep_step + 1) % 4;          // next stop
+			sweep_t = now;
+		}
+		return;
+	}
+
+	float err = encoder.getAngle() - target;
+	if (err < 0) err = -err;
+	if (err <= SWEEP_TOL_DEG){                          // reached it: start holding
+		sweep_dwell = true;
+		sweep_t = now;
+	} else if (now - sweep_t >= SWEEP_FLIP_MS){         // can't reach it: move on anyway
+		sweep_step = (sweep_step + 1) % 4;
+		sweep_t = now;
+	}
+}
+
+// Key list, printed at startup and by '?'. Only one copy, so the two can't drift apart.
+static const char KEYS_HELP[] =
+	"\r\n"
+	"KEYS:\r\n"
+	"	a=arm\r\n"
+	"	f=spin up\r\n"
+	"	space=shoot (wheels stopped: just pops a ball out)\r\n"
+	"	x=stop\r\n"
+	"	c=clear jam\r\n"
+	"	l/r=aim\r\n"
+	"	h=home\r\n"
+	"	n=no spin\r\n"
+	"	t=topspin\r\n"
+	"	b=backspin\r\n"
+	"	j=rightspin\r\n"
+	"	k=leftspin\r\n"
+	"	m=auto/keyboard\r\n"
+	"	e=clear E-stop\r\n"
+	"	?=reprint key list\r\n";
+
+// Wheels-off "pop": push one ball out without spinning the flywheels.
+// Piston goes up for POP_MS, then back down. Only while Launch isn't using
+// the servo (IDLE or ARMED); with the wheels at speed, space does a normal fire().
+constexpr uint32_t POP_MS = 2000;   // how long the piston stays up
+uint32_t pop_start = 0;
+bool popping = false;
+
+void pop_ball(){
+	Launch::State st = launch.state();
+	if (popping || (st != Launch::State::IDLE && st != Launch::State::ARMED)) return;
+	servo.write(PUSH_ANGLE);
+	pop_start = HAL_GetTick();
+	popping = true;
+	print("pop (wheels stopped)\r\n");
+}
+
+void pop_update(){   // call every loop pass: brings the piston back down after POP_MS
+	if (popping && HAL_GetTick() - pop_start >= POP_MS){
+		servo.write(REST_ANGLE);
+		popping = false;
+	}
+}
+
+>>>>>>> Stashed changes
 uint8_t read_key(){
 	uint8_t c;
 	if (HAL_UART_Receive(&huart1, &c, 1, 0) == HAL_OK) return c;
@@ -488,6 +606,7 @@ int main(void)
 
     /* USER CODE BEGIN 3 */
 	  if (estop_pressed()) estop_flag = true; //set eflag
+<<<<<<< Updated upstream
 	  	 	  if (estop_flag){
 	  	 		  safe_outputs();
 	  	 		  seq_stop();                       // cancel the sequence
@@ -505,6 +624,33 @@ int main(void)
 	  	 		  }
 	  	 		  continue;
 	  	 	  }
+=======
+	  if (estop_flag){
+		  safe_outputs();
+		  if (estop_pressed()) fire_flag = false;        // ignore fire presses while the e-stop is still pressed
+
+		  static uint32_t t = 0;
+		  if (HAL_GetTick() - t > 1000){                 // once a second
+			  t = HAL_GetTick();
+			  print(estop_pressed() ? "E-STOP active: release it, then press fire to home\r\n"
+			                        : "E-STOP released: press fire to home\r\n");
+		  }
+
+		  // reset: e-stop released AND fire button pressed (or 'e' in PuTTY)
+		  if (!estop_pressed() && (fire_flag || read_key() == 'e')){
+			  fire_flag = false;                         // this press only resets, it doesn't fire
+			  estop_flag = false;
+			  launch.stopWheels();
+			  aim.disable();
+#if !NO_YAW
+			  homing.start();
+#endif
+			  print("E-stop reset, homing\r\n");
+		  }
+		  continue;
+
+	  	 	 }
+>>>>>>> Stashed changes
 
 	  	 	  uint8_t c = read_key();
 	  		  if (c) {                       // echo the key back to PuTTY
@@ -530,16 +676,25 @@ int main(void)
 	  	 		 case 'r': aim.nudge(AIM_STEP_DEG); break;
 	  	 		 case 'h': aim.disable(); homing.start(); break;
 	  	 		 case 'n': launch.setSpin(0,0,0);  print("no spin\r\n"); break; //neutral
+<<<<<<< Updated upstream
 	  	 		 case 't': launch.setSpin(SPIN_PCT, -SPIN_PCT/2, -SPIN_PCT/2); print("topspin\r\n"); break;
 	  	 		 case 'b': launch.setSpin(-SPIN_PCT, -SPIN_PCT/2, -SPIN_PCT/2); print("backspin\r\n"); break;
 	  	 		 case 'j': launch.setSpin(0, SPIN_PCT, -SPIN_PCT); print("side spin right\r\n");break;
 	  	 		 case 'k': launch.setSpin(0, -SPIN_PCT, SPIN_PCT); print("side spin left\r\n");break;
+=======
+	  	 		 case 't': launch.setSpin(SPIN_PCT, 0, 0); print("topspin\r\n"); break;
+	  	 		 case 'b': launch.setSpin(0, SPIN_PCT, SPIN_PCT); print("backspin\r\n"); break;
+	  	 		 case 'j': launch.setSpin(0, SPIN_PCT, 0); print("side spin right\r\n");break;
+	  	 		 case 'k': launch.setSpin(0, 0, SPIN_PCT); print("side spin left\r\n");break;
+	  	 		 case '?': print(KEYS_HELP); break;
+>>>>>>> Stashed changes
 	  	 		 }
 	  	 	  } else if (fire_flag){             // auto: fire button runs the whole sequence
 	  	 		  fire_flag = false;
 	  	 		  seq_start();
 	  	 	  }
 	  	 	  //auto sequence
+<<<<<<< Updated upstream
 	  	 	//auto sequence
 	  	    homing.update();
 	  	 	if (homing.done() && !aim.enabled()) aim.enable(0.0f);
@@ -564,6 +719,46 @@ int main(void)
 	  		  //start feeding balls up. make sure number of ball is counted to a certain number of balls, probably 7 balls until it shoots
 	  		  //beam is broken start arming and spinning up flywheel one at a time
 	  		  //yaw turns left 45 deg and shoots ball
+=======
+	  	 	  homing.update();
+	  		  if (homing.done() && !aim.enabled()){
+	  			  sweep_center = encoder.getAngle();          // sweep around where homing parked it
+	  			  sweep_step = 0;                             // first stop after the delay: right end                              // first move after the delay: right (-1 = left)
+	  			  sweep_dwell = false;
+	  			  sweep_start_t = HAL_GetTick();              // start the hold-at-center delay
+	  			  sweep_t = HAL_GetTick();
+	  			  aim.enable(sweep_center);
+	  		  }
+	  		  sweep_update();
+
+	  	 	  aim.update();
+	  	 	  launch.update();
+
+	  	 	  static Launch::State last = Launch::State::IDLE;
+	  	 	  if (launch.state() != last){
+	  	 		  last = launch.state();
+	  	 		  print(launch.stateName());
+	  	 		  print("\r\n");
+	  	 	  }
+			  static YawHoming::State hlast = YawHoming::State::IDLE;
+			  if (homing.state() != hlast){
+				  hlast = homing.state();
+				  char s[64];
+				  int a = (int)(encoder.getAngle() * 10.0f);
+				  int u = (a < 0) ? -a : a;
+				  snprintf(s, sizeof(s), "homing: %s  angle %s%d.%d\r\n",
+				           homing.stateName(), a < 0 ? "-" : "", u / 10, u % 10);
+				  print(s);
+				  if (homing.state() == YawHoming::State::FAULT){     // show why it faulted
+				  					  int f = (int)(homing.firstHit() * 10.0f);
+				  					  int s2 = (int)(homing.secondHit() * 10.0f);
+				  					  snprintf(s, sizeof(s), "  first %d.%d  second %d.%d  irq %d\r\n",
+				  					           f / 10, f % 10, s2 / 10, s2 % 10, homing.hitFromIrq() ? 1 : 0);
+				  					  print(s);
+				  				  }
+
+			  }
+>>>>>>> Stashed changes
 
 
 	    }
