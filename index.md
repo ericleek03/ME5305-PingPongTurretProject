@@ -31,6 +31,11 @@ Group project for ME 5305 (Mechatronics 3), Cal Poly, Fall 2026 · Michael Duper
 
 A ping-pong ball launcher has to aim in different directions, bring the ball up to a controlled speed and spin, and feed exactly one ball at a time without stalling the launcher. Our turret does this on a custom STM32F411 board with no blocking code, so the operator can stop everything at any moment with an E-stop.
 
+
+'''CAD IMAGE OF ASSEMBLY'''
+
+
+
 ### Overall design
 
 ![System block diagram]({{ '/assets/img/block-diagram.svg' | relative_url }})
@@ -54,6 +59,11 @@ The mechanical turret puts the three flywheels around the end of the barrel, on 
 The electronics split into a high-current side and a logic side. The main supply feeds the three ESCs and the yaw H-bridge directly. A 3.3 V rail on the PCB powers the MCU, encoders, and sensors. A divider brings VIN down by 6× into ADC1 so the firmware can log supply sag while the motors spin up.
 
 The firmware is a single cooperative main loop. Each subsystem is a C++ class with an `update()` method that checks the time with `HAL_GetTick()`, does at most one small step, and returns. Interrupts only set flags or latch a value. The fire button sets `fire_flag`, the E-stop forces the outputs safe, and limit switch A captures the encoder angle at the instant it closes.
+
+
+### PCB Design 
+
+<embed src="images/Schematic Rev 1F.pdf" width="100%" height="600px" type="application/pdf">
 
 **Auto-mode operating sequence (what the demo runs):**
 
@@ -227,3 +237,13 @@ Watch for: all motors stopping the moment the E-stop is pressed, then the re-hom
 * Select a stronger servo that has more torque. An MG90S or a stronger servo would be better. If we decide to keep the crankshaft mechanism continuously running, a DC motor could be a better option. 
 * Measure stage friction before choosing the yaw gearmotor. A lower-friction bearing or a higher-ratio drive would let a simple PI controller work at moderate duty.
 * Improve the turret feed system to allow the balls to smoothly enter the flywheels.
+
+
+### Bill of Materials
+
+### Manufacturing Plan
+
+
+### PCB Dimensions
+<embed src="images/PCB Dimensions.pdf" width="100%" height="600px" type="application/pdf">
+
