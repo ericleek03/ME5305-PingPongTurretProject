@@ -9,50 +9,36 @@
 #include <cmath>
 #include "main.h"
 
-// FAST: drive toward LIM_A
-// BACK_OFF back away a little
-// PAUSE wait so the turret stops shaking
-// SLOW come back slowly; the 2nd hit is the accurate one
-// DONE: encoder now says home angle deg at the switch.
-// FAULT: timed out, or the two hits didn't agree
-//
+// FAST:      drive toward LIM_A
+// HIT_PAUSE: stop at the switch
+// BACK_OFF:  back away from it
+// PAUSE:     wait so the turret stops shaking
+// SLOW:      come back slowly, the 2nd hit is the accurate one
+// CENTER:    drive left to CENTER_DEG
+// FAULT:     timed out, or the two hits didn't agree
 namespace {
-constexpr int8_t TOWARD = 1; // +1 if positve duty moves toward LIM_a
-constexpr int8_t BACKWARD = -1;
-constexpr int8_t FAST_DUTY = HOME_DUTY; // %
-<<<<<<< Updated upstream
-constexpr int8_t SLOW_DUTY = 72;
-constexpr float BACKOFF_DEG = 45.0f ;
-constexpr uint32_t BACKOFF_MS = 1500;
-constexpr uint32_t PAUSE_MS = 250;
-constexpr float REPEAT_TOL = 1.85f;
-=======
-constexpr int8_t SLOW_DUTY = 75;
-constexpr float BACKOFF_DEG = 40.0f ;
+constexpr int8_t   FAST_DUTY = HOME_DUTY;       // %, + = toward LIM_A
+constexpr int8_t   SLOW_DUTY = 75;
+constexpr float    BACKOFF_DEG = 40.0f;
 constexpr uint32_t BACKOFF_MS = 4000;
+constexpr uint32_t HIT_PAUSE_MS = 500;
 constexpr uint32_t PAUSE_MS = 500;
-constexpr float REPEAT_TOL = 10.0f;
-constexpr uint32_t HIT_PAUSE_MS = 500;   // stop at the switch before backing off
-constexpr int8_t   CENTER_DUTY = 65;          // duty for the move from LIM_A to center (left)
-constexpr float    CENTER_DEG = -45.0f;         // where the turret ends up after homing
-constexpr float    CENTER_STOP_EARLY = 1.0f;  // stop this many deg early, it coasts the rest
-constexpr uint32_t CENTER_PAUSE_MS = 1000;     // stop at the switch before moving to center
-
-constexpr int8_t   CENTER_DUTY_START = 75;    // duty leaving the switch (left)
-constexpr int8_t   CENTER_DUTY_END = 88;      // duty near center and beyond (left needs more)
-constexpr uint32_t CENTER_TIMEOUT_MS = 5000;  // fault if it hasn't reached center by then
-
->>>>>>> Stashed changes
+constexpr float    REPEAT_TOL = 10.0f;          // max difference between the two hits
+constexpr float    CENTER_DEG = -45.0f;         // where the turret parks after homing
+constexpr float    CENTER_STOP_EARLY = 1.0f;    // stop this early, it coasts the rest
+constexpr uint32_t CENTER_PAUSE_MS = 1000;      // wait at the switch before moving to center
+constexpr uint32_t CENTER_TIMEOUT_MS = 5000;
+constexpr int8_t   CENTER_DUTY_START = 75;      // duty leaving the switch
+constexpr int8_t   CENTER_DUTY_END = 88;        // duty near center (left needs more)
 }
 
 YawHoming::YawHoming(yawmotor &yaw, Encoder &enc, LimitSwitch &lim) : yaw_(yaw), enc_(enc), lim_(lim)
 {}
 
-void YawHoming::start(){
+void YawHoming::start(){ // initialization
 	yaw_.init();
 	yaw_.Motor_Enable();
 	enc_.enable();
-	lim_.clean();
 	go(State::FAST);
 }
 
@@ -64,23 +50,15 @@ void YawHoming::onLimitIrq(){
 	}
 }
 
-void YawHoming::go(State s){
+void YawHoming::go(State s){ // go to state
 	state_ = s;
 	t_start_ = HAL_GetTick();
 	hit_ = false;
 	switch(s) {
-	case State::FAST: yaw_.Motor_SetDutyCycle(TOWARD * FAST_DUTY); break;
-<<<<<<< Updated upstream
-<<<<<<< Updated upstream
+	case State::FAST:     yaw_.Motor_SetDutyCycle(FAST_DUTY); break;
 	case State::BACK_OFF: yaw_.Motor_SetDutyCycle(-FAST_DUTY); break;
-=======
-	case State::BACK_OFF: yaw_.Motor_SetDutyCycle(BACKWARD * TOWARD * SLOW_DUTY); break; // away from LIM_A for either TOWARD sign
->>>>>>> Stashed changes
-=======
-	case State::BACK_OFF: yaw_.Motor_SetDutyCycle(BACKWARD * FAST_DUTY); break; // away from LIM_A for either TOWARD sign
->>>>>>> Stashed changes
-	case State::SLOW: yaw_.Motor_SetDutyCycle(TOWARD * SLOW_DUTY); break;
-	default: yaw_.Motor_SetDutyCycle(0); break; //IDLE, PAUSE, 0
+	case State::SLOW:     yaw_.Motor_SetDutyCycle(SLOW_DUTY); break;
+	default:              yaw_.Motor_SetDutyCycle(0); break;
 	}
 }
 
@@ -99,7 +77,7 @@ void YawHoming::update(){
 			first_hit_ = hit_ ? hit_angle_ : enc_.getAngle();
 			go(State::HIT_PAUSE);
 		}
-		else if (time_in_state > HOME_TIMEOUT_MS){
+		else if (time_in_state > HOME_TIMEOUT_MS){ // if the time to hit the limit switch is too long go to fault
 			go(State::FAULT);
 		}
 	break;
@@ -109,9 +87,8 @@ void YawHoming::update(){
 		break;
 
 	case State::BACK_OFF:
-		if(!pressed && fabsf(enc_.getAngle() - first_hit_) >= BACKOFF_DEG){
+		if(!pressed && fabsf(enc_.getAngle() - first_hit_) >= BACKOFF_DEG){ // nove motors back
 			go(State::PAUSE);
-
 		}
 		else if (time_in_state > BACKOFF_MS) {
 			go(State::FAULT);
@@ -125,7 +102,7 @@ void YawHoming::update(){
 		if (pressed || hit_){                   // the IRQ already stopped the motor at the switch
 			yaw_.Motor_SetDutyCycle(0);
 			second_hit_ = hit_ ? hit_angle_ : enc_.getAngle();
-			if (fabsf(second_hit_ - first_hit_) > REPEAT_TOL){
+			if (fabsf(second_hit_ - first_hit_) > REPEAT_TOL){ // compare with first hit if the diff is small enough
 				go(State::FAULT);
 			} else {
 				float coast = enc_.getAngle() - second_hit_;
@@ -137,24 +114,23 @@ void YawHoming::update(){
 		}
 		break;
 	case State::CENTER:
-			if (time_in_state < CENTER_PAUSE_MS){
-				yaw_.Motor_SetDutyCycle(0);                          // pause at the switch first
-			} else if (enc_.getAngle() <= CENTER_DEG + CENTER_STOP_EARLY){
-				yaw_.Motor_SetDutyCycle(0);                          // reached center
-				go(State::DONE);
-			} else if (time_in_state > CENTER_PAUSE_MS + CENTER_TIMEOUT_MS){
-				go(State::FAULT);                                    // stuck: didn't reach center
-			}  else {
-				// more duty the further left it gets: 75 % at the switch (45 deg) -> 88 % at center
-				float frac = (HOME_ANGLE_DEG - enc_.getAngle()) / (HOME_ANGLE_DEG - CENTER_DEG);
-				if (frac < 0.0f) frac = 0.0f;
-				if (frac > 1.0f) frac = 1.0f;
-				int8_t duty = (int8_t)(CENTER_DUTY_START + frac * (CENTER_DUTY_END - CENTER_DUTY_START));
-				yaw_.Motor_SetDutyCycle(-duty);                       // drive left, away from LIM_A
-			}
-			break;
+		if (time_in_state < CENTER_PAUSE_MS){
+			yaw_.Motor_SetDutyCycle(0);                       // wait at the switch first
+		} else if (enc_.getAngle() <= CENTER_DEG + CENTER_STOP_EARLY){
+			yaw_.Motor_SetDutyCycle(0);                       // reached center
+			go(State::DONE);
+		} else if (time_in_state > CENTER_PAUSE_MS + CENTER_TIMEOUT_MS){
+			go(State::FAULT);                                 // didn't reach center
+		} else {
+			// more duty the further left it gets
+			float frac = (HOME_ANGLE_DEG - enc_.getAngle()) / (HOME_ANGLE_DEG - CENTER_DEG); // this is because of mechanical issues
+			if (frac < 0.0f) frac = 0.0f;
+			if (frac > 1.0f) frac = 1.0f;
+			int8_t duty = (int8_t)(CENTER_DUTY_START + frac * (CENTER_DUTY_END - CENTER_DUTY_START));
+			yaw_.Motor_SetDutyCycle(-duty);                    // left, away from LIM_A
+		}
+		break;
 	}
-
 }
 
 
@@ -169,8 +145,6 @@ const char* YawHoming::stateName() const{
 	case State::CENTER: return "CENTER";
 	case State::DONE: return "DONE";
 	case State::FAULT: return "FAULT";
-
-
 	}
 	return "?";
 }

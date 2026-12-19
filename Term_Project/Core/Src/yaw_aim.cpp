@@ -46,7 +46,7 @@ void YawAim::update(){
 	if(!enabled_) return;
 
 	float angle = enc_.getAngle();
-	if (angle < min_deg_ - LIMIT_MARGIN || angle > max_deg_ + LIMIT_MARGIN){
+	if (angle < min_deg_ - LIMIT_MARGIN || angle > max_deg_ + LIMIT_MARGIN){ // check if the angle is within the limits
 		disable();          // way past a limit: stop until re-homed
 		return;
 	}

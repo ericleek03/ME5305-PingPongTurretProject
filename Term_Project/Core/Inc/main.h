@@ -50,7 +50,6 @@ extern "C" {
 
 #define CALIBRATE_ESC     0               // 1 = run ESC throttle calibration at startup
 #define HOME_ANGLE_DEG    45.0f           // yaw angle at LIM_A
-<<<<<<< Updated upstream
 #define HOME_DUTY         75              // homing speed (%), + = toward LIM_A
 #define HOME_TIMEOUT_MS   10000
 #define FLYWHEEL_PCT      20// 'f' key throttle
@@ -61,7 +60,7 @@ extern "C" {
              // 1 = run encoder/yaw test at boot instead of the turret
 #define ENC_CPR           256            // encoder counts per output rev, measure with ENCODER_TEST
 #define YAW_MIN_DEG       -40.0f          // soft limits for aiming (LIM_A is at +45)
-=======
+
 #define HOME_DUTY         75             // homing speed (%), + = toward LIM_A
 #define HOME_TIMEOUT_MS   10000
 #define FLYWHEEL_PCT      19              // 'f' key throttle
@@ -72,7 +71,6 @@ extern "C" {
 #define ENCODER_TEST      0               // 1 = run encoder/yaw test at boot instead of the turret
 #define ENC_CPR           8192            // encoder counts per output rev, measure with ENCODER_TEST
 #define YAW_MIN_DEG       -180.0f          // soft limits for aiming (LIM_A is at +45)
->>>>>>> Stashed changes
 #define YAW_MAX_DEG       40.0f
 #define AIM_STEP_DEG      5.0f            // 'l' / 'r' step
 #define FW_SPEED_CHECK 	  0
