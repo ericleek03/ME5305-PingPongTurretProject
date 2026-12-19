@@ -1,7 +1,4 @@
----
-layout: default
-title: ME 5305 · Ping Pong Turret
----
+
 
 # ME 5305 · Ping Pong Turret
 
@@ -32,7 +29,7 @@ Group project for ME 5305 (Mechatronics 3), Cal Poly, Fall 2026 · Michael Duper
 
 ### The problem
 
-A ping-pong ball launcher has to do three things in sequence: point somewhere repeatable, bring the ball up to a controlled speed and spin, and feed exactly one ball at a time without stalling the launcher. Our turret does this on a custom STM32F411 board with no blocking code, so the operator (or the auto sequence) can stop everything at any moment with an E-stop.
+A ping-pong ball launcher has to aim in different directions, bring the ball up to a controlled speed and spin, and feed exactly one ball at a time without stalling the launcher. Our turret does this on a custom STM32F411 board with no blocking code, so the operator can stop everything at any moment with an E-stop.
 
 ### Overall design
 
@@ -61,11 +58,12 @@ The firmware is a single cooperative main loop. Each subsystem is a C++ class wi
 **Auto-mode operating sequence (what the demo runs):**
 
 1. Power on. The ESCs arm at the 1100 µs floor.
-2. Yaw homes against limit switch A with two touches, then drives to the −45° center position.
+2. Yaw homes against limit switch A with two touches, then drives to the center position.
 3. The flywheels ramp up one wheel at a time to the target throttle.
 4. After 5 s at center, the turret starts sweeping between fixed stops around center (right end → middle → left end → middle), holding 2 s at each.
 5. Each press of the fire button commands one servo push, which launches one ball.
-6. E-stop at any time cuts all motors. To recover, release the E-stop and press fire, which re-homes.
+6. The balls are manually fed into the tube.
+7. E-stop at any time cuts all motors. To recover, release the E-stop and press fire, which re-homes.
 
 A keyboard mode (toggle with `m` over UART at 115200 baud) exposes each step individually for testing: `a` arm, `f` spin up, space fire, `l`/`r` aim, `h` home, `t`/`b`/`j`/`k` spin presets, `x` stop.
 
@@ -75,7 +73,7 @@ A keyboard mode (toggle with `m` over UART at 115200 baud) exposes each step ind
 
 ### Clock and timer plan
 
-The board runs from an 8 MHz crystal (confirmed on the PCB at bring-up). The PLL multiplies it to a 96 MHz system clock (M = 8, N = 192, P = 2), and every timer below runs from 96 MHz.
+The board runs from an 8 MHz crystal (confirmed on the PCB at bring-up). The PLL multiplies it to a 96 MHz system clock (M = 8, N = 192, P = 2), and every timer below runs at 96 MHz.
 
 | Timer | Prescaler | Period | Result | Why |
 | --- | --- | --- | --- | --- |
@@ -111,7 +109,7 @@ The ESC pulse range is 1100–2000 µs. 1100 µs is the "stopped" floor the ESCs
 
 ### Flywheel speed sensing (AS5047P)
 
-To gate firing on real wheel speed, each flywheel shaft carries a diametric magnet over an AS5047P 14-bit magnetic encoder (16 384 counts per turn). Speed is the change in angle over a 50-sample window:
+To gate firing on real wheel speed, each flywheel shaft has a magnet over an AS5047P 14-bit magnetic encoder (16 384 counts per turn). Speed is the change in angle over a 50-sample window:
 
 ```cpp
 int32_t d = a - last_;                        // how far it turned since the last read
@@ -122,12 +120,12 @@ counts_ += d;
 
 Two design constraints come out of this method:
 
-* **Sample rate sets the top speed.** The unwrap step can only tell direction if the wheel turns less than half a revolution between samples. At 1 kHz that is 30 000 rpm. An RS2205 at 2300 KV can exceed that at full throttle on a high-voltage pack, which is one reason the wheel throttle is capped at 60 %.
-* **Robust reads.** Each 16-bit reply is checked for even parity and for the chip's error bit, and a bad read breaks the measurement instead of adding a false jump. The SPI transfer is written at register level with a bounded wait, because `HAL_SPI_TransmitReceive` can hang if it is called from an interrupt.
+* **Sample rate sets the top speed.** The unwrap step can only tell direction if the wheel turns less than half a revolution between samples. At 1 kHz, it is 30 000 rpm. The motor at 2300 KV can exceed that at full throttle on a high-voltage pack, which is the reason the wheel throttle is capped at 60 %.
+* **Robust reads.** Each 16-bit reply is checked for even parity and for the chip's error bit, and a bad read breaks the measurement instead of adding a false jump. The SPI transfer is written at register level with a bounded wait, because `HAL_SPI_TransmitReceive` can hang if it's called from an interrupt.
 
 ### Yaw aiming: proportional control with a friction floor
 
-`YawAim` is a proportional controller (Kp = 1.5 %/°, ±1.5° deadband) on the encoder angle. At 8192 counts per output revolution, one count is 0.044°, so encoder resolution is not the limit. Friction is. A plain P-controller stalls short of the target because small duty cycles cannot break the gearmotor free, and in testing the stage needed **more** duty turning left than right. The controller enforces a direction-dependent minimum:
+`YawAim` is a proportional controller (Kp = 1.5 %/°, ±1.5° deadband) on the encoder angle. A proportional controller was used because of the simplicity of the system and for quick calibration. The yaw motor required more duty when turning the turret to the left compared to the right. This is due to a mechanical issue in the linkage that controlled the aiming of the turret. 
 
 ```cpp
 float duty = ENC_SIGN * KP * error;          // + = toward LIM_A, - = left
@@ -135,14 +133,12 @@ float min_duty = (duty > 0) ? MIN_FWD         // 70 % toward the switch
                : MIN_LEFT_START + frac * (MIN_LEFT_END - MIN_LEFT_START);  // 85 → 95 % going left
 ```
 
-A software limit disables the motor if the angle ever runs 10° past the soft limits, which protects the wiring until the turret is re-homed.
-
 ### Homing: two touches and coast correction
 
 ![Yaw homing state machine]({{ '/assets/img/homing-states.svg' | relative_url }})
 *Figure 2. `YawHoming` states. Every state has an exit on timeout, so a stuck axis faults instead of driving forever.*
 
-A single fast touch on a limit switch gives a position that varies with approach speed. `YawHoming` touches the switch twice. The limit-switch interrupt stops the motor and latches the encoder angle at the moment of contact. If the two touches disagree by more than 10°, the routine faults instead of trusting the result. On success it sets the encoder to +45° plus however far the stage coasted after the interrupt, so the reference is at the switch and not wherever the stage stopped:
+A single fast touch on a limit switch gives a position that varies with approach speed. `YawHoming` touches the switch twice. The limit-switch interrupt stops the motor and latches the encoder angle at the moment of contact. If the two touches disagree by more than 10°, the routine faults instead of trusting the result. If successful, it sets the encoder to +45° plus however far the stage coasted after the interrupt, so the reference is at the switch and not wherever the stage stopped:
 
 ```cpp
 float coast = enc_.getAngle() - second_hit_;
@@ -158,7 +154,7 @@ Every command (`arm()`, `spinUp()`, `fire()`, …) returns `false` if the curren
 
 ### Safety
 
-* **E-stop** is on an EXTI line. The interrupt immediately writes minimum pulses to every ESC channel and zero duty to the yaw bridge, then sets a flag the main loop holds until the E-stop is released and the fire button is pressed. Recovery always re-homes, because the yaw could have been pushed by hand while it was stopped.
+* **E-stop** is on an EXTI line. The interrupt immediately writes minimum pulses to every ESC channel and zero duty to the yaw bridge, then sets a flag the main loop holds until the E-stop is released and the fire button is pressed. If the auto sequence is restarted, the homing sequence begins because the yaw could have been pushed by hand while it was stopped.
 * **Every motion has a timeout** (homing, spin-up, recovery, centering).
 * **Bench-test builds** (`ESC_TEST`, `SERVO_TEST`, `ENCODER_TEST` in `main.cpp`) run one subsystem at boot with a throttle cap, and print VIN and the lowest VIN seen, so the supply sag could be measured before the full system ran.
 
@@ -212,8 +208,6 @@ Watch for: all motors stopping the moment the E-stop is pressed, then the re-hom
 
 ### What worked
 
-<!-- TODO: confirm against what you actually demonstrated and delete anything that didn't run -->
-
 * End-to-end auto sequence on the custom PCB: home → center → staggered spin-up → sweep → fire on button press.
 * Two-touch homing with timeout and repeatability checks.
 * Staggered flywheel ramp that keeps the supply stable during spin-up.
@@ -221,16 +215,15 @@ Watch for: all motors stopping the moment the E-stop is pressed, then the re-hom
 
 ### Limitations that remained
 
-* **Shot gating is timed, not measured.** The AS5047P driver is written, but the demonstrated build has `FW_SPEED_CHECK = 0` and does not call `sample()`. READY means "the ramp finished and 1.5 s passed", not "all three wheels are at speed".
+* **Magnetic encoder use.** The encoders intended for closed-loop control of the BLDC motors were not used due to time constraints. If more time had been allotted, we would have implemented them to get accurate measurements of the flywheel motors.  
 * **The break beam cannot count shots.** It sits where a waiting ball rests in the tube, so it reads blocked nearly all the time. We changed the feed to a timed servo push rather than waiting for beam edges. The `JAM` state from the original design is no longer entered.
-* **The SG90 is marginal for the crank.** It sometimes cannot start the crank from rest without a nudge, which makes feeding the least reliable part of the system.
-* **Yaw needs high duty cycles.** The stage needs 70–95 % duty to move at all, so the effective control range is narrow, and the turret settles to the ±1.5° deadband rather than tracking smoothly.
+* **The SG90 is marginal for the crank.** The servo that was used did not produce enough torque to lift the ping pong balls without some assistance. The crank shaft mechanism also made it difficult for the servo to properly push the ping pong balls upward. 
+* **Yaw needs high duty cycles.** The stage needs 70–95 % duty to move at all, so the effective control range is narrow, and the turret settles to the ±1.5° deadband rather than tracking smoothly. The yaw motor calibration could be more accurate, and a PI controller would better suit the application.
+*  **BLDC Motors do not push past 50% throttle.** During speed tests of the BLDC motors, the motors shut down at around 50% throttle. The reason was unknown, but it is most likely due to the motors pulling more current than the PCB can handle. This could also be a reason for one of our ESCs breaking during the testing phase. 
 
-### With 20/20 hindsight
+### Future Plans
 
-<!-- TODO: edit these into your own conclusions -->
-
-* Put the break beam **between** the crank and the wheels, where it only sees a ball in transit. That would have given us shot counting and jam detection for free.
-* Choose a feed servo with a real torque margin (a metal-gear MG996R-class servo), or a geared crank.
-* Bring up the AS5047P sampling early on a timer interrupt instead of SysTick. Gating fire on measured speed was the original design goal and the hardware supports it.
+* Put the break beam just before the flywheels so the sensor can determine if the ball has exited the system and when the next ball is ready. 
+* Select a stronger servo that has more torque. An MG90S or a stronger servo would be better. If we decide to keep the crankshaft mechanism continuously running, a DC motor could be a better option. 
 * Measure stage friction before choosing the yaw gearmotor. A lower-friction bearing or a higher-ratio drive would let a simple PI controller work at moderate duty.
+* Improve the turret feed system to allow the balls to smoothly enter the flywheels.
