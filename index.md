@@ -47,9 +47,9 @@ A ping-pong ball launcher has to aim in different directions, bring the ball up 
 | Ball sensor | SEN05003 IR break beam (active low, 10 kΩ pull-up) | PA5 | `BallBeam` |
 | Operator | Fire button (PA0), E-stop (PA1), UART terminal | EXTI, USART1 | `main.cpp` |
 
-### How the pieces work together
+### System Design
 
-The mechanical turret puts the three flywheels around the end of the barrel, on top of a yaw stage. The servo crank sits at the bottom of a vertical feed tube and pushes one ball up into the spinning wheels.
+The mechanical turret puts the three flywheels around the end of the barrel, on top of a platform. The servo crank sits at the bottom of a vertical feed tube and pushes one ball up into the spinning wheels.
 
 The electronics split into a high-current side and a logic side. The main supply feeds the three ESCs and the yaw H-bridge directly. A 3.3 V rail on the PCB powers the MCU, encoders, and sensors. A divider brings VIN down by 6× into ADC1 so the firmware can log supply sag while the motors spin up.
 
